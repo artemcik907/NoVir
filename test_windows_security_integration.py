@@ -1,8 +1,10 @@
 import hashlib
+import importlib
 import json
 import os
 import shutil
 import subprocess
+import sys
 import ctypes
 import re
 import uuid
@@ -10,7 +12,213 @@ import uuid
 import pytest
 
 
-pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows ACL integration test")
+pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows-only NoVir tests")
+
+
+@pytest.fixture
+def recovery_module(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    old_exception_hook = sys.excepthook
+    module = importlib.import_module("virus_recovery")
+    yield module
+    sys.excepthook = old_exception_hook
+
+
+def test_restore_from_backup_reports_missing_artifacts(recovery_module, monkeypatch, tmp_path):
+    backup_dir = tmp_path / "empty-backups"
+    backup_dir.mkdir()
+    monkeypatch.setattr(recovery_module, "BACKUP_DIR", str(backup_dir))
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    assert recovery_module.Restore_From_Backup() is False
+
+
+def test_emergency_recovery_aborts_when_backup_cannot_be_created(
+    recovery_module, monkeypatch
+):
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    def fail_backup():
+        raise OSError("disk full")
+
+    monkeypatch.setattr(recovery_module, "_emergency_backup_dir", fail_backup)
+
+    assert recovery_module.Emergency_Recovery() is False
+
+
+def test_emergency_registry_write_reports_failed_fallback(recovery_module, monkeypatch):
+    monkeypatch.setattr(
+        recovery_module.winreg,
+        "CreateKeyEx",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    monkeypatch.setattr(recovery_module, "reg_set_value", lambda *_args, **_kwargs: False)
+
+    assert recovery_module._emergency_set_value(
+        recovery_module.winreg.HKEY_LOCAL_MACHINE,
+        "HKLM",
+        r"SOFTWARE\NoVirTest",
+        "Value",
+        1,
+        recovery_module.winreg.REG_DWORD,
+    ) is False
+
+
+def test_emergency_registry_cleanup_records_access_denied(recovery_module, monkeypatch):
+    def denied_open(*_args, **_kwargs):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(recovery_module.winreg, "OpenKey", denied_open)
+    failures = []
+
+    deleted = recovery_module._emergency_clear_registry_values(
+        recovery_module.winreg.HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\NoVirTest",
+        [],
+        "HKLM",
+        False,
+        failures,
+    )
+
+    assert deleted == 0
+    assert failures
+    assert all("access denied" in failure for failure in failures)
+
+
+def test_update_cache_check_does_not_report_missing_path_as_ok(
+    recovery_module, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+
+    status, _details, needs_fix = recovery_module.NoVirGUI.check_update_cache(object())
+
+    assert status == "i INFO"
+    assert needs_fix is False
+
+
+def test_update_service_check_reports_command_failure_as_unavailable(
+    recovery_module, monkeypatch
+):
+    def failed_query(command, **_kwargs):
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="access denied")
+
+    monkeypatch.setattr(recovery_module.subprocess, "run", failed_query)
+
+    status, _details, needs_fix = recovery_module.NoVirGUI.check_windows_update(object())
+
+    assert status == "i INFO"
+    assert needs_fix is False
+
+
+def test_proxy_check_does_not_report_access_denied_as_disabled(
+    recovery_module, monkeypatch
+):
+    def denied_open(*_args, **_kwargs):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(recovery_module.winreg, "OpenKey", denied_open)
+
+    status, _details, needs_fix = recovery_module.NoVirGUI.check_proxy(object())
+
+    assert status == "i INFO"
+    assert needs_fix is False
+
+
+def test_boot_sector_check_does_not_claim_scan_or_clean_result(
+    recovery_module, monkeypatch, capsys
+):
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+    commands = []
+
+    def enumerate_firmware(command, **_kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="Windows Boot Manager", stderr="")
+
+    monkeypatch.setattr(recovery_module.subprocess, "run", enumerate_firmware)
+
+    assert recovery_module.Boot_Sector_Check() is False
+    output = capsys.readouterr().out.lower()
+    assert "не проверялись" in output
+    assert "чист" not in output
+    assert commands == [["bcdedit", "/enum", "firmware"]]
+
+
+def test_boot_sector_check_reports_firmware_query_failure(recovery_module, monkeypatch):
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    def failed_query(command, **_kwargs):
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="access denied")
+
+    monkeypatch.setattr(recovery_module.subprocess, "run", failed_query)
+
+    assert recovery_module.Boot_Sector_Check() is False
+
+
+def test_chrome_extension_inventory_does_not_flag_ids_as_malware(
+    recovery_module, monkeypatch, tmp_path, capsys
+):
+    profile_root = tmp_path / "Google" / "Chrome" / "User Data"
+    extension_id = "abcdefghijklmnopabcdefghijklmnop"
+    extension_path = profile_root / "Default" / "Extensions" / extension_id / "1.0"
+    extension_path.mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    assert recovery_module.Chrome_Extensions_Clean() is True
+    output = capsys.readouterr().out
+    assert extension_id in output
+    assert "вредоносность по id не определяется" in output.lower()
+    assert "подозрительное расширение" not in output.lower()
+
+
+def test_chrome_extension_inventory_does_not_report_missing_profiles_as_clean(
+    recovery_module, monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    assert recovery_module.Chrome_Extensions_Clean() is False
+    assert "проверка не выполнена" in capsys.readouterr().out.lower()
+
+
+def test_startup_scan_reports_access_denied_as_incomplete(
+    recovery_module, monkeypatch, capsys
+):
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    def denied_open(*_args, **_kwargs):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(recovery_module.winreg, "OpenKey", denied_open)
+
+    assert recovery_module.Startup_Registry_Scan() is False
+    output = capsys.readouterr().out.lower()
+    assert "проверка автозагрузки неполная" in output
+    assert "автозагрузка чиста" not in output
+
+
+def test_event_log_clear_reports_nonzero_exit_as_failure(
+    recovery_module, monkeypatch, capsys
+):
+    monkeypatch.setattr(recovery_module, "DRY_RUN", False)
+    monkeypatch.setattr(recovery_module, "print_hacker_message", lambda _message: None)
+
+    def failed_clear(command, **_kwargs):
+        return subprocess.CompletedProcess(command, 1, stdout="", stderr="access denied")
+
+    monkeypatch.setattr(recovery_module.subprocess, "run", failed_clear)
+
+    assert recovery_module.Event_Viewer_Clean() is False
+    output = capsys.readouterr().out.lower()
+    assert "не удалось очистить часть журналов" in output
+    assert "журналы событий очищены" not in output
 
 
 def test_manifest_directory_acl_is_hardened(tmp_path, monkeypatch, request):

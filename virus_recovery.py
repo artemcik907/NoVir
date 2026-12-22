@@ -142,6 +142,7 @@ import tempfile
 import threading
 import re
 import hashlib
+import base64
 from datetime import datetime
 from functools import lru_cache
 
@@ -1417,9 +1418,7 @@ class LanguageManager:
         'Сохранение WinRE': ('WinRE backup', 'Збереження WinRE', 'WinRE-Sicherung', 'Kopia zapasowa WinRE', 'Sauvegarde WinRE'),
         'Сведения о системе': ('System information', 'Відомості про систему', 'Systeminformationen', 'Informacje o systemie', 'Informations système'),
         'Корреляция Malware': ('Malware correlation', 'Кореляція Malware', 'Malware-Korrelation', 'Korelacja Malware', 'Corrélation Malware'),
-        'ПАСХАЛКО': ('EASTER EGG', 'ПАСХАЛКА', 'OSTEREI', 'PISANKA', 'ŒUF DE PÂQUES'),
         'ЗАКРЫТЬ': ('CLOSE', 'ЗАКРИТИ', 'SCHLIESSEN', 'ZAMKNIJ', 'FERMER'),
-        'ПИЗДЕЦ': ('PIZDETS', 'ПІЗДЕЦЬ', 'PIZDETS', 'PIZDIEC', 'PIZDETS'),
         'Очистить': ('Clear', 'Очистити', 'Leeren', 'Wyczyść', 'Effacer'),
         'ОГРАНИЧЕНИЙ НЕ НАЙДЕНО': ('NO RESTRICTIONS FOUND', 'ОБМЕЖЕНЬ НЕ ЗНАЙДЕНО', 'KEINE EINSCHRÄNKUNGEN GEFUNDEN', 'NIE ZNALEZIONO OGRANICZEŃ', 'AUCUNE RESTRICTION TROUVÉE'),
         'НАЙДЕНО:': ('FOUND:', 'ЗНАЙДЕНО:', 'GEFUNDEN:', 'ZNALEZIONO:', 'TROUVÉ :'),
@@ -1686,6 +1685,67 @@ class LanguageManager:
         'КОМАНДНАЯ СТРОКА': ('COMMAND PROMPT', 'КОМАНДНИЙ РЯДОК', 'EINGABEAUFFORDERUNG', 'WIERSZ POLECENIA', 'INVITE DE COMMANDE'),
         'УПРАВЛЕНИЕ ДИСКАМИ': ('DISK MANAGEMENT', 'КЕРУВАННЯ ДИСКАМИ', 'DATENTRÄGERVERWALTUNG', 'ZARZĄDZANIE DYSKAMI', 'GESTION DES DISQUES'),
         'ВОССТАНОВЛЕНИЕ ЗАГРУЗЧИКА MBR/BCD': ('MBR/BCD BOOTLOADER RECOVERY', 'ВІДНОВЛЕННЯ ЗАВАНТАЖУВАЧА MBR/BCD', 'MBR/BCD-BOOTLOADER-WIEDERHERSTELLUNG', 'ODZYSKIWANIE BOOTLOADERA MBR/BCD', 'RÉCUPÉRATION DU CHARGEUR MBR/BCD'),
+        # ── NoVir ↔ WinRE integration ──
+        'NoVir В WINRE': ('NoVir in WinRE', 'NoVir у WinRE', 'NoVir in WinRE', 'NoVir w WinRE', 'NoVir dans WinRE'),
+        'NoVir в WinRE': ('NoVir in WinRE', 'NoVir у WinRE', 'NoVir in WinRE', 'NoVir w WinRE', 'NoVir dans WinRE'),
+        'Один клик встраивает NoVir в штатный WinRE и добавляет пункт «NoVir Recovery» в меню загрузки. Флешка и ADK не нужны, штатное восстановление Windows остаётся на месте.': ('One click embeds NoVir into the built-in WinRE and adds a “NoVir Recovery” item to the boot menu. No USB drive or ADK needed; the stock Windows recovery stays in place.', 'Один клік вбудовує NoVir у штатний WinRE і додає пункт «NoVir Recovery» у меню завантаження. Флешка та ADK не потрібні, штатне відновлення Windows залишається на місці.', 'Ein Klick bettet NoVir in die integrierte WinRE ein und fügt dem Startmenü den Eintrag „NoVir Recovery“ hinzu. Kein USB-Stick und kein ADK nötig; die Windows-Standardwiederherstellung bleibt erhalten.', 'Jedno kliknięcie wbudowuje NoVir w standardowe WinRE i dodaje pozycję „NoVir Recovery” do menu rozruchu. Pendrive i ADK nie są potrzebne; standardowe odzyskiwanie Windows pozostaje na miejscu.', 'Un clic intègre NoVir dans WinRE d’origine et ajoute une entrée « NoVir Recovery » au menu de démarrage. Aucune clé USB ni ADK requis ; la récupération Windows d’origine reste en place.'),
+        'Проверка состояния WinRE…': ('Checking WinRE state…', 'Перевірка стану WinRE…', 'WinRE-Status wird geprüft…', 'Sprawdzanie stanu WinRE…', 'Vérification de l’état de WinRE…'),
+        'ВСТРОИТЬ В WINRE': ('EMBED INTO WINRE', 'ВБУДУВАТИ У WINRE', 'IN WINRE EINBETTEN', 'WBUDUJ W WINRE', 'INTÉGRER DANS WINRE'),
+        'ОБНОВИТЬ В WINRE': ('UPDATE IN WINRE', 'ОНОВИТИ У WINRE', 'IN WINRE AKTUALISIEREN', 'ZAKTUALIZUJ W WINRE', 'METTRE À JOUR DANS WINRE'),
+        'УБРАТЬ ИЗ WINRE': ('REMOVE FROM WINRE', 'ВИЛУЧИТИ З WINRE', 'AUS WINRE ENTFERNEN', 'USUŃ Z WINRE', 'RETIRER DE WINRE'),
+        'ЗАГРУЗИТЬСЯ В WINRE': ('BOOT INTO WINRE', 'ЗАВАНТАЖИТИСЯ У WINRE', 'IN WINRE STARTEN', 'URUCHOM W WINRE', 'DÉMARRER DANS WINRE'),
+        'Подготовка…': ('Preparing…', 'Підготовка…', 'Vorbereitung…', 'Przygotowanie…', 'Préparation…'),
+        'ГОТОВО': ('DONE', 'ГОТОВО', 'FERTIG', 'GOTOWE', 'TERMINÉ'),
+        'ОШИБКА': ('ERROR', 'ПОМИЛКА', 'FEHLER', 'BŁĄD', 'ERREUR'),
+        'NoVir запущен из WinRE.': ('NoVir is running from WinRE.', 'NoVir запущено з WinRE.', 'NoVir läuft aus WinRE.', 'NoVir działa z WinRE.', 'NoVir s’exécute depuis WinRE.'),
+        'Встраивание и удаление выполняются в обычной Windows от имени администратора.': ('Embedding and removal are done in normal Windows as administrator.', 'Вбудовування та видалення виконуються у звичайній Windows від імені адміністратора.', 'Einbetten und Entfernen erfolgen im normalen Windows als Administrator.', 'Osadzanie i usuwanie wykonuje się w zwykłym systemie Windows jako administrator.', 'L’intégration et le retrait s’effectuent dans Windows normal en tant qu’administrateur.'),
+        'NoVir встроен в WinRE — доступно обновление.': ('NoVir is embedded in WinRE — an update is available.', 'NoVir вбудовано у WinRE — доступне оновлення.', 'NoVir ist in WinRE eingebettet — eine Aktualisierung ist verfügbar.', 'NoVir jest wbudowany w WinRE — dostępna jest aktualizacja.', 'NoVir est intégré dans WinRE — une mise à jour est disponible.'),
+        'NoVir встроен в WinRE.': ('NoVir is embedded in WinRE.', 'NoVir вбудовано у WinRE.', 'NoVir ist in WinRE eingebettet.', 'NoVir jest wbudowany w WinRE.', 'NoVir est intégré dans WinRE.'),
+        'Установлен:': ('Installed:', 'Встановлено:', 'Installiert:', 'Zainstalowano:', 'Installé :'),
+        'Пункт меню загрузки: «NoVir Recovery». При выборе запускается NoVir, после выхода — штатное восстановление Windows.': ('Boot menu item: “NoVir Recovery”. Selecting it starts NoVir; after exiting, the stock Windows recovery starts.', 'Пункт меню завантаження: «NoVir Recovery». Під час вибору запускається NoVir, після виходу — штатне відновлення Windows.', 'Startmenüeintrag: „NoVir Recovery“. Bei Auswahl startet NoVir; nach dem Beenden startet die Windows-Standardwiederherstellung.', 'Pozycja menu rozruchu: „NoVir Recovery”. Po wybraniu uruchamia się NoVir, a po wyjściu — standardowe odzyskiwanie Windows.', 'Entrée du menu de démarrage : « NoVir Recovery ». Elle lance NoVir ; après sa fermeture, la récupération Windows d’origine démarre.'),
+        'Интеграция неполная: пункт «NoVir Recovery» не найден в BCD.': ('Integration is incomplete: the “NoVir Recovery” item was not found in BCD.', 'Інтеграція неповна: пункт «NoVir Recovery» не знайдено в BCD.', 'Die Integration ist unvollständig: Der Eintrag „NoVir Recovery“ wurde in der BCD nicht gefunden.', 'Integracja jest niepełna: nie znaleziono pozycji „NoVir Recovery” w BCD.', 'L’intégration est incomplète : l’entrée « NoVir Recovery » est introuvable dans le BCD.'),
+        'Нажмите «Встроить в WINRE», чтобы восстановить пункт меню, или «Убрать из WinRE».': ('Click “Embed into WinRE” to restore the menu item, or “Remove from WinRE”.', 'Натисніть «Вбудувати у WinRE», щоб відновити пункт меню, або «Вилучити з WinRE».', 'Klicken Sie auf „In WinRE einbetten“, um den Menüeintrag wiederherzustellen, oder auf „Aus WinRE entfernen“.', 'Kliknij „Wbuduj w WinRE”, aby przywrócić pozycję menu, lub „Usuń z WinRE”.', 'Cliquez sur « Intégrer dans WinRE » pour restaurer l’entrée de menu, ou sur « Retirer de WinRE ».'),
+        'NoVir не встроен в WinRE.': ('NoVir is not embedded in WinRE.', 'NoVir не вбудовано у WinRE.', 'NoVir ist nicht in WinRE eingebettet.', 'NoVir nie jest wbudowany w WinRE.', 'NoVir n’est pas intégré dans WinRE.'),
+        'Windows RE включён. Встраивание добавит пункт меню «NoVir Recovery» и запуск NoVir в среде восстановления.': ('Windows RE is enabled. Embedding adds the “NoVir Recovery” boot menu item and starts NoVir in the recovery environment.', 'Windows RE увімкнено. Вбудовування додасть пункт меню «NoVir Recovery» і запуск NoVir у середовищі відновлення.', 'Windows RE ist aktiviert. Das Einbetten fügt den Startmenüeintrag „NoVir Recovery“ und den NoVir-Start in der Wiederherstellungsumgebung hinzu.', 'Windows RE jest włączone. Wbudowanie doda pozycję menu „NoVir Recovery” i uruchamianie NoVir w środowisku odzyskiwania.', 'Windows RE est activé. L’intégration ajoute l’entrée « NoVir Recovery » et le lancement de NoVir dans l’environnement de récupération.'),
+        'Windows RE отключён. Сначала включите его командой reagentc /enable.': ('Windows RE is disabled. Enable it first with reagentc /enable.', 'Windows RE вимкнено. Спочатку увімкніть його командою reagentc /enable.', 'Windows RE ist deaktiviert. Aktivieren Sie es zuerst mit reagentc /enable.', 'Windows RE jest wyłączone. Najpierw włącz je poleceniem reagentc /enable.', 'Windows RE est désactivé. Activez-le d’abord avec reagentc /enable.'),
+        'Для проверки и встраивания нужны права администратора — запустите NoVir от имени администратора.': ('Administrator rights are required to check and embed — run NoVir as administrator.', 'Для перевірки та вбудовування потрібні права адміністратора — запустіть NoVir від імені адміністратора.', 'Zum Prüfen und Einbetten sind Administratorrechte erforderlich — starten Sie NoVir als Administrator.', 'Do sprawdzenia i wbudowania potrzebne są uprawnienia administratora — uruchom NoVir jako administrator.', 'Des droits d’administrateur sont requis pour vérifier et intégrer — lancez NoVir en tant qu’administrateur.'),
+        'Не удалось определить состояние Windows RE.': ('Could not determine the Windows RE state.', 'Не вдалося визначити стан Windows RE.', 'Der Windows RE-Status konnte nicht ermittelt werden.', 'Nie udało się ustalić stanu Windows RE.', 'Impossible de déterminer l’état de Windows RE.'),
+        'Для встраивания нужен собранный NoVir.exe: python -m PyInstaller NoVir.spec → dist\\NoVir.exe.': ('Embedding requires a built NoVir.exe: python -m PyInstaller NoVir.spec → dist\\NoVir.exe.', 'Для вбудовування потрібен зібраний NoVir.exe: python -m PyInstaller NoVir.spec → dist\\NoVir.exe.', 'Zum Einbetten ist eine erstellte NoVir.exe erforderlich: python -m PyInstaller NoVir.spec → dist\\NoVir.exe.', 'Do wbudowania potrzebny jest zbudowany NoVir.exe: python -m PyInstaller NoVir.spec → dist\\NoVir.exe.', 'L’intégration nécessite un NoVir.exe compilé : python -m PyInstaller NoVir.spec → dist\\NoVir.exe.'),
+        'Состояние WinRE неизвестно.': ('WinRE state is unknown.', 'Стан WinRE невідомий.', 'WinRE-Status ist unbekannt.', 'Stan WinRE jest nieznany.', 'État de WinRE inconnu.'),
+        'Неизвестная ошибка.': ('Unknown error.', 'Невідома помилка.', 'Unbekannter Fehler.', 'Nieznany błąd.', 'Erreur inconnue.'),
+        'Неизвестный результат операции.': ('Unknown operation result.', 'Невідомий результат операції.', 'Unbekanntes Vorgangsergebnis.', 'Nieznany wynik operacji.', 'Résultat de l’opération inconnu.'),
+        'ПОДРОБНОСТИ': ('DETAILS', 'ПОДРОБИЦІ', 'DETAILS', 'SZCZEGÓŁY', 'DÉTAILS'),
+        'ПОЗЖЕ': ('LATER', 'ПІЗНІШЕ', 'SPÄTER', 'PÓŹNIEJ', 'PLUS TARD'),
+        'ПЕРЕЗАГРУЗИТЬ': ('RESTART', 'ПЕРЕЗАВАНТАЖИТИ', 'NEU STARTEN', 'URUCHOM PONOWNIE', 'REDÉMARRER'),
+        'Встройка выполняется из обычной Windows, а не из WinRE.': ('Embedding is performed from normal Windows, not from WinRE.', 'Вбудовування виконується зі звичайної Windows, а не з WinRE.', 'Das Einbetten erfolgt aus dem normalen Windows, nicht aus WinRE.', 'Osadzanie wykonuje się ze zwykłego systemu Windows, a nie z WinRE.', 'L’intégration s’effectue depuis Windows normal, pas depuis WinRE.'),
+        'Удаление выполняется из обычной Windows, а не из WinRE.': ('Removal is performed from normal Windows, not from WinRE.', 'Видалення виконується зі звичайної Windows, а не з WinRE.', 'Das Entfernen erfolgt aus dem normalen Windows, nicht aus WinRE.', 'Usuwanie wykonuje się ze zwykłego systemu Windows, a nie z WinRE.', 'Le retrait s’effectue depuis Windows normal, pas depuis WinRE.'),
+        'Обновить NoVir в WinRE': ('Update NoVir in WinRE', 'Оновити NoVir у WinRE', 'NoVir in WinRE aktualisieren', 'Zaktualizuj NoVir w WinRE', 'Mettre à jour NoVir dans WinRE'),
+        'Копия NoVir.exe в образе WinRE будет заменена текущей версией, а запуск в WinRE — перенастроен.\n\nПункт меню «NoVir Recovery» и штатное восстановление Windows сохраняются.': ('The NoVir.exe copy in the WinRE image will be replaced with the current version and the WinRE startup will be reconfigured.\n\nThe “NoVir Recovery” boot menu item and the stock Windows recovery are preserved.', 'Копію NoVir.exe в образі WinRE буде замінено поточною версією, а запуск у WinRE — переналаштовано.\n\nПункт меню «NoVir Recovery» і штатне відновлення Windows зберігаються.', 'Die NoVir.exe-Kopie im WinRE-Image wird durch die aktuelle Version ersetzt und der WinRE-Start neu eingerichtet.\n\nDer Startmenüeintrag „NoVir Recovery“ und die Windows-Standardwiederherstellung bleiben erhalten.', 'Kopia NoVir.exe w obrazie WinRE zostanie zastąpiona bieżącą wersją, a uruchamianie w WinRE — skonfigurowane od nowa.\n\nPozycja menu „NoVir Recovery” i standardowe odzyskiwanie Windows zostają zachowane.', 'La copie de NoVir.exe dans l’image WinRE sera remplacée par la version actuelle et le démarrage dans WinRE sera reconfiguré.\n\nL’entrée « NoVir Recovery » et la récupération Windows d’origine sont conservées.'),
+        'Встроить NoVir в WinRE': ('Embed NoVir into WinRE', 'Вбудувати NoVir у WinRE', 'NoVir in WinRE einbetten', 'Wbuduj NoVir w WinRE', 'Intégrer NoVir dans WinRE'),
+        'Будет смонтирован образ WinRE: в папку Tools добавится NoVir.exe, а winpeshl.ini запустит NoVir перед штатным восстановлением Windows.\n\nВ меню загрузки появится пункт «NoVir Recovery». Если меню было скрыто, оно будет включено (таймаут 10 с). Флешка и ADK не нужны.': ('The WinRE image will be mounted: NoVir.exe will be added to the Tools folder, and winpeshl.ini will start NoVir before the stock Windows recovery.\n\nA “NoVir Recovery” boot menu item will be added. If the boot menu was hidden, it will be enabled (10 s timeout). No USB drive or ADK needed.', 'Буде змонтовано образ WinRE: до папки Tools додасться NoVir.exe, а winpeshl.ini запустить NoVir перед штатним відновленням Windows.\n\nУ меню завантаження з’явиться пункт «NoVir Recovery». Якщо меню було приховане, його буде увімкнено (таймаут 10 с). Флешка та ADK не потрібні.', 'Das WinRE-Image wird eingebunden: NoVir.exe wird dem Ordner Tools hinzugefügt und winpeshl.ini startet NoVir vor der Windows-Standardwiederherstellung.\n\nIm Startmenü erscheint der Eintrag „NoVir Recovery“. War das Menü ausgeblendet, wird es aktiviert (10 s Zeitlimit). Kein USB-Stick und kein ADK nötig.', 'Obraz WinRE zostanie zamontowany: do folderu Tools zostanie dodany NoVir.exe, a winpeshl.ini uruchomi NoVir przed standardowym odzyskiwaniem Windows.\n\nW menu rozruchu pojawi się pozycja „NoVir Recovery”. Jeśli menu było ukryte, zostanie włączone (limit czasu 10 s). Pendrive i ADK nie są potrzebne.', 'L’image WinRE sera montée : NoVir.exe sera ajouté au dossier Tools et winpeshl.ini lancera NoVir avant la récupération Windows d’origine.\n\nUne entrée « NoVir Recovery » sera ajoutée au menu de démarrage. Si le menu était masqué, il sera activé (délai de 10 s). Aucune clé USB ni ADK requis.'),
+        'Убрать NoVir из WinRE': ('Remove NoVir from WinRE', 'Вилучити NoVir з WinRE', 'NoVir aus WinRE entfernen', 'Usuń NoVir z WinRE', 'Retirer NoVir de WinRE'),
+        'NoVir.exe будет удалён из образа WinRE, а winpeshl.ini вернётся к штатному запуску восстановления Windows.\n\nПункт меню «NoVir Recovery» будет удалён, исходные настройки меню загрузки восстановлены. Штатный Windows RE останется рабочим.': ('NoVir.exe will be removed from the WinRE image and winpeshl.ini will be restored to the stock Windows recovery startup.\n\nThe “NoVir Recovery” boot menu item will be removed and the original boot menu settings restored. The stock Windows RE will remain working.', 'NoVir.exe буде видалено з образу WinRE, а winpeshl.ini повернеться до штатного запуску відновлення Windows.\n\nПункт меню «NoVir Recovery» буде видалено, початкові налаштування меню завантаження відновлено. Штатний Windows RE залишиться робочим.', 'NoVir.exe wird aus dem WinRE-Image entfernt und winpeshl.ini auf den Standardstart der Windows-Wiederherstellung zurückgesetzt.\n\nDer Startmenüeintrag „NoVir Recovery“ wird entfernt und die ursprünglichen Startmenüeinstellungen werden wiederhergestellt. Das integrierte Windows RE bleibt funktionsfähig.', 'NoVir.exe zostanie usunięty z obrazu WinRE, a winpeshl.ini wróci do standardowego uruchamiania odzyskiwania Windows.\n\nPozycja menu „NoVir Recovery” zostanie usunięta, a pierwotne ustawienia menu rozruchu przywrócone. Standardowe Windows RE pozostanie sprawne.', 'NoVir.exe sera supprimé de l’image WinRE et winpeshl.ini sera rétabli sur le démarrage d’origine de la récupération Windows.\n\nL’entrée « NoVir Recovery » sera supprimée et les paramètres d’origine du menu de démarrage restaurés. Le Windows RE d’origine restera fonctionnel.'),
+        'Загрузиться в WinRE': ('Boot into WinRE', 'Завантажитися у WinRE', 'In WinRE starten', 'Uruchom w WinRE', 'Démarrer dans WinRE'),
+        'Нужны права администратора: запустите NoVir от имени администратора.': ('Administrator rights required: run NoVir as administrator.', 'Потрібні права адміністратора: запустіть NoVir від імені адміністратора.', 'Administratorrechte erforderlich: Starten Sie NoVir als Administrator.', 'Wymagane uprawnienia administratora: uruchom NoVir jako administrator.', 'Droits d’administrateur requis : lancez NoVir en tant qu’administrateur.'),
+        'Windows перезагрузится в среду восстановления.\n\nЕсли NoVir встроен, он запустится автоматически; после его выхода или закрытия откроется штатное восстановление Windows. Несохранённые данные будут потеряны.': ('Windows will restart into the recovery environment.\n\nIf NoVir is embedded, it will start automatically; after you exit or close it, the stock Windows recovery will open. Unsaved data will be lost.', 'Windows перезавантажиться в середовище відновлення.\n\nЯкщо NoVir вбудовано, він запуститься автоматично; після виходу або закриття відкриється штатне відновлення Windows. Незбережені дані буде втрачено.', 'Windows startet in die Wiederherstellungsumgebung neu.\n\nWenn NoVir eingebettet ist, startet es automatisch; nach dem Beenden oder Schließen öffnet sich die Windows-Standardwiederherstellung. Nicht gespeicherte Daten gehen verloren.', 'Windows uruchomi się ponownie w środowisku odzyskiwania.\n\nJeśli NoVir jest wbudowany, uruchomi się automatycznie; po jego zamknięciu otworzy się standardowe odzyskiwanie Windows. Niezapisane dane zostaną utracone.', 'Windows redémarrera dans l’environnement de récupération.\n\nSi NoVir est intégré, il démarrera automatiquement ; après sa fermeture, la récupération Windows d’origine s’ouvrira. Les données non enregistrées seront perdues.'),
+        'Не удалось запланировать загрузку в WinRE:': ('Failed to schedule boot into WinRE:', 'Не вдалося запланувати завантаження у WinRE:', 'Start in WinRE konnte nicht geplant werden:', 'Nie udało się zaplanować uruchomienia w WinRE:', 'Impossible de planifier le démarrage dans WinRE :'),
+        'Перезагрузка в WinRE запланирована.': ('Reboot into WinRE is scheduled.', 'Перезавантаження у WinRE заплановано.', 'Neustart in WinRE ist geplant.', 'Ponowne uruchomienie w WinRE zaplanowano.', 'Redémarrage dans WinRE planifié.'),
+        'Перезагрузить компьютер сейчас?': ('Restart the computer now?', 'Перезавантажити комп’ютер зараз?', 'Computer jetzt neu starten?', 'Uruchomić ponownie komputer teraz?', 'Redémarrer l’ordinateur maintenant ?'),
+        'Не удалось перезагрузить компьютер:': ('Failed to restart the computer:', 'Не вдалося перезавантажити комп’ютер:', 'Computer konnte nicht neu gestartet werden:', 'Nie udało się ponownie uruchomić komputera:', 'Impossible de redémarrer l’ordinateur :'),
+        'NoVir встроен в WinRE. Пункт меню загрузки: «NoVir Recovery».': ('NoVir is embedded in WinRE. Boot menu item: “NoVir Recovery”.', 'NoVir вбудовано у WinRE. Пункт меню завантаження: «NoVir Recovery».', 'NoVir ist in WinRE eingebettet. Startmenüeintrag: „NoVir Recovery“.', 'NoVir jest wbudowany w WinRE. Pozycja menu rozruchu: „NoVir Recovery”.', 'NoVir est intégré dans WinRE. Entrée du menu de démarrage : « NoVir Recovery ».'),
+        'NoVir удалён из WinRE. Штатное восстановление Windows сохранено.': ('NoVir has been removed from WinRE. The stock Windows recovery is preserved.', 'NoVir видалено з WinRE. Штатне відновлення Windows збережено.', 'NoVir wurde aus WinRE entfernt. Die Windows-Standardwiederherstellung bleibt erhalten.', 'NoVir został usunięty z WinRE. Standardowe odzyskiwanie Windows pozostało nienaruszone.', 'NoVir a été retiré de WinRE. La récupération Windows d’origine est préservée.'),
+        'NoVir не встроен в WinRE — удалять нечего.': ('NoVir is not embedded in WinRE — nothing to remove.', 'NoVir не вбудовано у WinRE — видаляти нічого.', 'NoVir ist nicht in WinRE eingebettet — nichts zu entfernen.', 'NoVir nie jest wbudowany w WinRE — nie ma nic do usunięcia.', 'NoVir n’est pas intégré dans WinRE — rien à retirer.'),
+        'Проверка WinRE…': ('Checking WinRE…', 'Перевірка WinRE…', 'WinRE wird geprüft…', 'Sprawdzanie WinRE…', 'Vérification de WinRE…'),
+        'Монтирование образа WinRE…': ('Mounting the WinRE image…', 'Монтування образу WinRE…', 'WinRE-Image wird eingebunden…', 'Montowanie obrazu WinRE…', 'Montage de l’image WinRE…'),
+        'Копирование NoVir в образ…': ('Copying NoVir into the image…', 'Копіювання NoVir в образ…', 'NoVir wird in das Image kopiert…', 'Kopiowanie NoVir do obrazu…', 'Copie de NoVir dans l’image…'),
+        'Настройка запуска NoVir в WinRE…': ('Configuring NoVir startup in WinRE…', 'Налаштування запуску NoVir у WinRE…', 'NoVir-Start in WinRE wird eingerichtet…', 'Konfigurowanie uruchamiania NoVir w WinRE…', 'Configuration du démarrage de NoVir dans WinRE…'),
+        'Сохранение изменений в образе…': ('Saving changes to the image…', 'Збереження змін в образі…', 'Änderungen am Image werden gespeichert…', 'Zapisywanie zmian w obrazie…', 'Enregistrement des modifications dans l’image…'),
+        'Создание пункта меню «NoVir Recovery»…': ('Creating the “NoVir Recovery” menu item…', 'Створення пункту меню «NoVir Recovery»…', 'Menüeintrag „NoVir Recovery“ wird erstellt…', 'Tworzenie pozycji menu „NoVir Recovery”…', 'Création de l’entrée « NoVir Recovery »…'),
+        'Сохранение настроек интеграции…': ('Saving integration settings…', 'Збереження налаштувань інтеграції…', 'Integrationseinstellungen werden gespeichert…', 'Zapisywanie ustawień integracji…', 'Enregistrement des paramètres d’intégration…'),
+        'Удаление NoVir из образа WinRE…': ('Removing NoVir from the WinRE image…', 'Видалення NoVir з образу WinRE…', 'NoVir wird aus dem WinRE-Image entfernt…', 'Usuwanie NoVir z obrazu WinRE…', 'Suppression de NoVir de l’image WinRE…'),
+        'Удаление пункта меню «NoVir Recovery»…': ('Removing the “NoVir Recovery” menu item…', 'Видалення пункту меню «NoVir Recovery»…', 'Menüeintrag „NoVir Recovery“ wird entfernt…', 'Usuwanie pozycji menu „NoVir Recovery”…', 'Suppression de l’entrée « NoVir Recovery »…'),
+        'Восстановление настроек меню загрузки…': ('Restoring boot menu settings…', 'Відновлення налаштувань меню завантаження…', 'Startmenüeinstellungen werden wiederhergestellt…', 'Przywracanie ustawień menu rozruchu…', 'Restauration des paramètres du menu de démarrage…'),
+        'Удаление настроек интеграции…': ('Removing integration settings…', 'Видалення налаштувань інтеграції…', 'Integrationseinstellungen werden entfernt…', 'Usuwanie ustawień integracji…', 'Suppression des paramètres d’intégration…'),
     }
 
     # фоллбек чтоб не вылезали куски без перевода
@@ -2241,6 +2301,1664 @@ def _run_safe_process(args, timeout=15):
         return result.returncode == 0, result.stdout, result.stderr
     except (OSError, subprocess.SubprocessError) as error:
         return False, "", str(error)
+
+# ───────────────────────── NoVir ↔ WinRE integration ─────────────────────────
+
+WINRE_BOOT_ENTRY_DESC = "NoVir Recovery"
+WINRE_INTEGRATION_SCHEMA = 1
+WINRE_PESHL_REL = os.path.join("Windows", "System32", "winpeshl.ini")
+WINRE_PESHL_MARKER = "; NoVir Recovery integration (managed by NoVir)"
+WINRE_DEFAULT_TIMEOUT = 10
+WINRE_MIN_TIMEOUT = 5
+WINRE_MIN_FREE_MARGIN = 16 * 1024 * 1024
+WINRE_NOVIR_INI_PATH = r"%SYSTEMDRIVE%\Tools\NoVir.exe"
+_GUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_WINRE_MISSING = object()
+
+
+def _winre_integration_dir():
+    base = os.environ.get("ProgramData") or r"C:\ProgramData"
+    return os.path.join(base, "NoVir", "WinRE")
+
+
+def _winre_manifest_path():
+    return os.path.join(_winre_integration_dir(), "integration.json")
+
+
+def _winre_system_root():
+    return os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+
+
+def _winre_is_running_inside():
+    root = os.environ.get("SystemRoot", "")
+    return bool(_IS_WINPE or os.path.splitdrive(root)[0].upper() == "X:")
+
+
+def _winre_tool(name):
+    candidate = os.path.join(_winre_system_root(), "System32", name)
+    if os.path.isfile(candidate):
+        return candidate
+    return shutil.which(name) or candidate
+
+
+_CONSOLE_COMMON_CYRILLIC = set("оеаинтсрвлкмдпуяыьгзбчйхжшюцщэфъё")
+_CONSOLE_COMMON_LATIN = set("etaoinshrdlucmfwypvbgkjqxz")
+
+
+def _console_text_score(text):
+    score = 0
+    for ch in text:
+        code = ord(ch)
+        if ch in "\r\n\t":
+            continue
+        if 32 <= code < 127:
+            score += 2 if ch.lower() in _CONSOLE_COMMON_LATIN else 1
+        elif 0x0400 <= code <= 0x04FF:
+            score += 3 if ch.lower() in _CONSOLE_COMMON_CYRILLIC else 1
+        elif ch in "–—«»„“”…№°±":
+            score += 1
+        elif ch in " \u00a0":
+            score += 1 if ch == " " else -2
+        elif 0x00C0 <= code <= 0x024F and ch.isalpha():
+            score += 1
+        elif ch.isalpha():
+            score -= 1
+        else:
+            score -= 4
+    return score
+
+
+def _decode_console_bytes(data):
+    if not data:
+        return ""
+    if isinstance(data, str):
+        return data
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    if data.startswith(b"\xef\xbb\xbf"):
+        try:
+            return data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            pass
+    if any(byte >= 0x80 for byte in data):
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    encodings = []
+    seen = set()
+
+    def add(encoding):
+        key = str(encoding or "").strip().lower()
+        if key and key not in seen:
+            seen.add(key)
+            encodings.append(encoding)
+
+    try:
+        code_page = int(ctypes.windll.kernel32.GetOEMCP())
+        if code_page:
+            add("cp%d" % code_page)
+    except Exception:
+        pass
+    add("utf-8")
+    try:
+        import locale
+        add(locale.getpreferredencoding(False))
+    except Exception:
+        pass
+    for fallback in ("cp866", "cp1251", "mbcs"):
+        add(fallback)
+    best = None
+    for encoding in encodings:
+        try:
+            text = data.decode(encoding)
+        except (UnicodeDecodeError, LookupError, TypeError):
+            continue
+        text = data.decode(encoding)
+        score = _console_text_score(text)
+        if best is None or score > best[0]:
+            best = (score, text)
+    if best is not None:
+        return best[1]
+    return data.decode("utf-8", errors="replace")
+
+
+def _run_console(args, timeout=60):
+    """Run a console tool and decode its output reliably on localized Windows."""
+    if DRY_RUN:
+        print(f"{Colors.CYAN}[DRY-RUN] Команда: {args}{Colors.RESET}")
+        return True, "", ""
+    try:
+        completed = subprocess.run(
+            args,
+            shell=False,
+            capture_output=True,
+            timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, "", str(error)
+    out = _decode_console_bytes(completed.stdout)
+    err = _decode_console_bytes(completed.stderr)
+    return completed.returncode == 0, out, err
+
+
+def _combine_console_output(out, err):
+    parts = []
+    for chunk in (out, err):
+        text = (chunk or "").strip()
+        if text and text not in parts:
+            parts.append(text)
+    return "\n".join(parts)
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _normalize_bcd_guid(value):
+    match = _GUID_RE.search(str(value or ""))
+    return "{%s}" % match.group(0).lower() if match else ""
+
+
+def _atomic_write_bytes(path, data):
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    temp_path = path + ".novir_tmp"
+    with open(temp_path, "wb") as handle:
+        handle.write(data)
+    if os.path.exists(path):
+        try:
+            os.chmod(path, 0o666)
+        except OSError:
+            pass
+    os.replace(temp_path, path)
+
+
+def _winre_read_reagent_xml(path=None):
+    """Read WinReBCD / WinreLocation / InstallState from ReAgent.xml."""
+    xml_path = path or os.path.join(
+        _winre_system_root(), "System32", "Recovery", "ReAgent.xml")
+    info = {
+        "path": xml_path, "exists": False, "bcd_guid": "",
+        "location": "", "volume_guid": "", "installed": None,
+    }
+    if not os.path.isfile(xml_path):
+        return info
+    info["exists"] = True
+    try:
+        import xml.etree.ElementTree as ET
+        root = ET.parse(xml_path).getroot()
+        for node in root.iter():
+            tag = str(node.tag).split("}")[-1].lower()
+            if tag == "winrebcd":
+                info["bcd_guid"] = _normalize_bcd_guid(node.attrib.get("id", ""))
+            elif tag == "winrelocation":
+                info["location"] = (node.attrib.get("path", "") or "").strip()
+                info["volume_guid"] = _normalize_bcd_guid(node.attrib.get("guid", ""))
+            elif tag == "installstate":
+                state = str(node.attrib.get("state", "")).strip()
+                if state in ("0", "1"):
+                    info["installed"] = state == "1"
+    except Exception:
+        try:
+            with open(xml_path, "r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+            if not info["bcd_guid"]:
+                match = re.search(r'<WinreBCD[^>]*\bid="([^"]+)"', text, re.I)
+                if match:
+                    info["bcd_guid"] = _normalize_bcd_guid(match.group(1))
+            if not info["location"]:
+                match = re.search(r'<WinreLocation[^>]*\bpath="([^"]*)"', text, re.I)
+                if match:
+                    info["location"] = match.group(1).strip()
+            if not info["volume_guid"]:
+                match = re.search(r'<WinreLocation[^>]*\bguid="([^"]+)"', text, re.I)
+                if match:
+                    info["volume_guid"] = _normalize_bcd_guid(match.group(1))
+            if info["installed"] is None:
+                match = re.search(r'<InstallState[^>]*\bstate="([01])"', text, re.I)
+                if match:
+                    info["installed"] = match.group(1) == "1"
+        except OSError:
+            pass
+    return info
+
+
+def _parse_reagentc_info(text):
+    """Parse `reagentc /info` output (English and localized labels)."""
+    result = {"enabled": None, "location": "", "bcd_guid": "", "raw": text or ""}
+    locations = []
+    disabled_tokens = ("disabled", "отключ", "вимк", "deaktiv", "désactiv", "desactiv", "wyłącz", "wylacz")
+    enabled_tokens = ("enabled", "включ", "увімк", "aktiv", "activ", "włącz", "wlacz")
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        key_l = key.strip().lower()
+        value = value.strip()
+        if not value:
+            continue
+        value_l = value.lower()
+        if ("status" in key_l or "состояние" in key_l or "стан" in key_l
+                or " stan" in (" " + key_l) or "état" in key_l or "etat" in key_l):
+            if any(token in value_l for token in disabled_tokens):
+                result["enabled"] = False
+            elif any(token in value_l for token in enabled_tokens):
+                result["enabled"] = True
+        if ("location" in key_l or "lokalizacja" in key_l or "расположение" in key_l
+                or "розташування" in key_l or "speicherort" in key_l
+                or "położenie" in key_l or "emplacement" in key_l):
+            locations.append(value)
+        if _GUID_RE.search(value) and (
+                "bcd" in key_l or "boot configuration" in key_l
+                or "идентификатор" in key_l or "ідентифікатор" in key_l
+                or "конфигурации" in key_l or "konfiguration" in key_l
+                or "bezeichner" in key_l or "identyfikator" in key_l
+                or "identifiant" in key_l or "identificador" in key_l):
+            result["bcd_guid"] = _normalize_bcd_guid(value)
+    if locations:
+        # reagentc /info lists "Windows RE location" before image locations.
+        result["location"] = locations[0]
+    return result
+
+
+_BCD_KEY_ALIASES = {
+    "identifier": "identifier",
+    "идентификатор": "identifier",
+    "ідентифікатор": "identifier",
+    "bezeichner": "identifier",
+    "identyfikator": "identifier",
+    "identifiant": "identifier",
+    "identificador": "identifier",
+    "description": "description",
+    "описание": "description",
+    "опис": "description",
+    "beschreibung": "description",
+    "opis": "description",
+    "descripción": "description",
+    "descripcion": "description",
+    "displayorder": "displayorder",
+    "displaybootmenu": "displaybootmenu",
+    "timeout": "timeout",
+    "таймаут": "timeout",
+    "zeitlimit": "timeout",
+    "délai": "timeout",
+    "delai": "timeout",
+    "recoverysequence": "recoverysequence",
+    "recoveryobject": "recoveryobject",
+}
+
+
+def _bcd_canonical_key(token):
+    key = str(token or "").strip().lower()
+    return _BCD_KEY_ALIASES.get(key, "")
+
+
+def _parse_bcd_blocks(text):
+    blocks = []
+    current = {}
+    last_key = None
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.rstrip()
+        stripped = line.strip()
+        if not stripped:
+            if current:
+                blocks.append(current)
+                current = {}
+                last_key = None
+            continue
+        if set(stripped) <= {"-"}:
+            continue
+        if line[:1] not in (" ", "\t"):
+            match = re.match(r"^(\S+)\s+(.*)$", line)
+            if match:
+                raw_key = match.group(1)
+                value = match.group(2).strip()
+                canonical = _bcd_canonical_key(raw_key)
+                if canonical:
+                    last_key = canonical
+                    current[canonical] = value
+                    if canonical == "identifier":
+                        current["identifier_raw"] = value
+                else:
+                    # The first line of a block is its localized class title.
+                    last_key = None
+                continue
+        if last_key and line[:1] in (" ", "\t"):
+            current[last_key] = (current.get(last_key, "") + " " + stripped).strip()
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _bcd_enumerate(timeout=60):
+    ok, out, err = _run_console(
+        [_winre_tool("bcdedit.exe"), "/enum", "all", "/v"], timeout=timeout)
+    if not ok:
+        return None, _combine_console_output(out, err) or "bcdedit /enum failed"
+    blocks = _parse_bcd_blocks(out)
+    if not blocks:
+        return None, _combine_console_output(out, err) or "bcdedit returned no entries"
+    return blocks, ""
+
+
+def _bcd_parse_bool(value):
+    text = str(value or "").strip().lower()
+    if text in ("yes", "да", "так", "ja", "tak", "oui", "true", "1"):
+        return True
+    if text in ("no", "нет", "ні", "nein", "nie", "non", "false", "0"):
+        return False
+    return None
+
+
+def _bcd_parse_int(value):
+    match = re.search(r"-?\d+", str(value or ""))
+    return int(match.group(0)) if match else None
+
+
+def _bcd_find_block(blocks, guid):
+    target = _normalize_bcd_guid(guid)
+    target_raw = str(guid or "").strip().lower()
+    if not target and not target_raw:
+        return None
+    for block in blocks or []:
+        if target and _normalize_bcd_guid(block.get("identifier", "")) == target:
+            return block
+        block_raw = str(block.get("identifier_raw", "")).strip().lower()
+        if target_raw and block_raw == target_raw:
+            return block
+    return None
+
+
+def _bcd_current_recovery_guid(blocks):
+    block = _bcd_find_block(blocks, "{current}") or {}
+    return _normalize_bcd_guid(block.get("recoverysequence", ""))
+
+
+def _bcd_find_entry(blocks, description):
+    target = (description or "").strip().lower()
+    for block in blocks or []:
+        if block.get("description", "").strip().lower() != target:
+            continue
+        guid = _normalize_bcd_guid(block.get("identifier", ""))
+        if guid and guid != "{bootmgr}":
+            return guid
+    return ""
+
+
+def _bcd_bootmgr_settings(blocks):
+    block = _bcd_find_block(blocks, "{bootmgr}") or {}
+    display_raw = block.get("displaybootmenu")
+    timeout_raw = block.get("timeout")
+    return {
+        "displaybootmenu": _bcd_parse_bool(display_raw) if display_raw is not None else False,
+        "displaybootmenu_raw": display_raw,
+        "timeout": _bcd_parse_int(timeout_raw),
+        "timeout_raw": timeout_raw,
+    }
+
+
+def _winre_load_manifest():
+    try:
+        with open(_winre_manifest_path(), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _winre_write_manifest(manifest):
+    directory = _winre_integration_dir()
+    os.makedirs(directory, exist_ok=True)
+    path = _winre_manifest_path()
+    temp_path = path + ".tmp"
+    try:
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, ensure_ascii=False, indent=2)
+        os.replace(temp_path, path)
+    except OSError:
+        try:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def _winre_remove_manifest():
+    try:
+        os.remove(_winre_manifest_path())
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    try:
+        os.rmdir(_winre_integration_dir())
+    except OSError:
+        pass
+    return True
+
+
+def _winre_find_source_exe(explicit=None):
+    """Return (exe_path, error). A .py script cannot run inside WinRE."""
+    if explicit:
+        path = os.path.abspath(explicit)
+        if os.path.isfile(path):
+            return path, ""
+        return "", "Файл не найден: " + path
+    if getattr(sys, "frozen", False):
+        exe = os.path.abspath(sys.executable)
+        if os.path.isfile(exe):
+            return exe, ""
+        return "", "Не найден исполняемый файл NoVir: " + exe
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = []
+    for base in (script_dir, os.getcwd()):
+        for folder in (base, os.path.join(base, "dist")):
+            for name in ("NoVir_Clean.exe", "NoVir.exe"):
+                candidates.append(os.path.join(folder, name))
+    seen = set()
+    for path in candidates:
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        if os.path.isfile(path):
+            return os.path.abspath(path), ""
+    return "", ("Не найден собранный NoVir.exe. Python-скрипт не может "
+                "работать в WinRE — соберите проект (python -m PyInstaller "
+                "NoVir.spec) или поместите NoVir.exe рядом с NoVir.")
+
+
+def _decode_ini_bytes(data):
+    if data is None:
+        return ""
+    for encoding in ("utf-8-sig", "utf-16", "mbcs", "cp1251", "latin-1"):
+        try:
+            return data.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def _winpeshl_parse_commands(text):
+    """Extract shell commands from winpeshl.ini in execution order."""
+    commands = []
+    section = ""
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(";") or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+            continue
+        if section == "launchapp":
+            key, sep, value = line.partition("=")
+            if sep and key.strip().lower() == "apppath":
+                value = value.strip().strip('"')
+                if value:
+                    commands.append([value, ""])
+        elif section == "launchapps":
+            app, sep, args = line.partition(",")
+            app = app.strip().strip('"')
+            args = args.strip() if sep else ""
+            if app:
+                commands.append([app, args])
+    return commands
+
+
+def _winpeshl_is_novir_command(command):
+    if isinstance(command, (list, tuple)):
+        app = str(command[0]) if command else ""
+    else:
+        app = str(command or "")
+    low = app.replace("/", "\\").lower()
+    return "\\tools\\novir.exe" in low or "\\tools\\novir.cmd" in low
+
+
+def _winpeshl_command_text(command):
+    if isinstance(command, (list, tuple)):
+        app = str(command[0]) if command else ""
+        args = str(command[1]) if len(command) > 1 else ""
+    else:
+        app, args = str(command or ""), ""
+    app = app.replace("/", "\\")
+    args = (args or "").strip()
+    return "%s, %s" % (app, args) if args else app
+
+
+def _winpeshl_is_managed(text):
+    low = str(text or "").lower()
+    return ("novir recovery integration" in low
+            or "\\tools\\novir.exe" in low or "\\tools\\novir.cmd" in low)
+
+
+def _winpeshl_shell_commands(mount_dir, original_commands=None):
+    """Commands that must run after NoVir exits (stock recovery shell)."""
+    commands = []
+    for command in original_commands or []:
+        app = str(command[0]) if isinstance(command, (list, tuple)) and command else str(command or "")
+        args = str(command[1]) if isinstance(command, (list, tuple)) and len(command) > 1 else ""
+        if not app or _winpeshl_is_novir_command(command):
+            continue
+        app = app.replace("/", "\\")
+        if not args and re.search(r"\.(?:cmd|bat)$", app, re.I):
+            commands.append([r"%SYSTEMDRIVE%\Windows\System32\cmd.exe", '/c "%s"' % app])
+        else:
+            commands.append([app, args.strip()])
+    if commands:
+        return commands
+    candidates = [
+        (os.path.join(mount_dir, "sources", "recovery", "recenv.exe"),
+         r"%SYSTEMDRIVE%\sources\recovery\recenv.exe"),
+        (os.path.join(mount_dir, "Windows", "System32", "recenv.exe"),
+         r"%SYSTEMDRIVE%\Windows\System32\recenv.exe"),
+        (os.path.join(mount_dir, "Windows", "System32", "cmd.exe"),
+         r"%SYSTEMDRIVE%\Windows\System32\cmd.exe"),
+    ]
+    for disk_path, ini_path in candidates:
+        if os.path.isfile(disk_path):
+            return [[ini_path, ""]]
+    return []
+
+
+def _winpeshl_render(shell_commands, novir_exe=WINRE_NOVIR_INI_PATH):
+    lines = [
+        WINRE_PESHL_MARKER,
+        "; NoVir starts first; the stock Windows recovery shell starts after NoVir exits.",
+        "[LaunchApps]",
+        novir_exe,
+    ]
+    for command in shell_commands or []:
+        lines.append(_winpeshl_command_text(command))
+    return "\r\n".join(lines) + "\r\n"
+
+
+def _winpeshl_encode(text):
+    try:
+        return text.encode("ascii")
+    except UnicodeEncodeError:
+        try:
+            return text.encode("mbcs", errors="replace")
+        except Exception:
+            return text.encode("utf-8", errors="replace")
+
+
+def _winpeshl_plain_render(commands):
+    lines = ["[LaunchApps]"]
+    for command in commands or []:
+        lines.append(_winpeshl_command_text(command))
+    return "\r\n".join(lines) + "\r\n"
+
+
+def _winre_wim_candidates(location="", volume_guid=""):
+    candidates = []
+    loc = (location or "").strip().rstrip("\\")
+    vol = _normalize_bcd_guid(volume_guid)
+    full_loc = ""
+    if loc:
+        if loc.startswith("\\\\?\\") or re.match(r"^[A-Za-z]:", loc):
+            full_loc = loc
+        elif vol:
+            full_loc = "\\\\?\\Volume%s%s" % (vol, loc if loc.startswith("\\") else "\\" + loc)
+        else:
+            full_loc = os.path.join(_winre_system_root(), loc.lstrip("\\"))
+        candidates.append(full_loc + "\\Winre.wim")
+        candidates.append(full_loc + "\\WinRE.wim")
+    candidates.append(os.path.join(_winre_system_root(), "System32", "Recovery", "Winre.wim"))
+    candidates.append(os.path.join(_winre_system_root(), "System32", "Recovery", "WinRE.wim"))
+    found = []
+    seen = set()
+    for path in candidates:
+        key = os.path.normcase(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if os.path.isfile(path):
+                found.append(path)
+        except OSError:
+            pass
+    return found
+
+
+def _winre_mount_image(mount_dir, location="", logs=None, volume_guid=""):
+    """Mount the active WinRE image into mount_dir.
+
+    Returns (ok, method, error_text); method is "reagentc" or "dism:<wim>".
+    """
+    logs = logs if logs is not None else []
+    os.makedirs(mount_dir, exist_ok=True)
+    reagentc = _winre_tool("reagentc.exe")
+    ok, out, err = _run_console([reagentc, "/mountre", "/path", mount_dir], timeout=300)
+    combined = _combine_console_output(out, err)
+    if ok and os.path.isdir(os.path.join(mount_dir, "Windows", "System32")):
+        return True, "reagentc", ""
+    if combined:
+        logs.append("reagentc /mountre: " + combined[-400:])
+    try:
+        has_files = bool(os.listdir(mount_dir))
+    except OSError:
+        has_files = True
+    if has_files:
+        return False, "", combined or "Каталог монтирования не пуст после неудачной попытки."
+    last_error = combined
+    dism = _winre_tool("dism.exe")
+    for wim in _winre_wim_candidates(location, volume_guid):
+        args = [dism, "/English", "/Mount-Image", "/ImageFile:" + wim,
+                "/Index:1", "/MountDir:" + mount_dir]
+        ok, out, err = _run_console(args, timeout=600)
+        combined = _combine_console_output(out, err)
+        if ok and os.path.isdir(os.path.join(mount_dir, "Windows", "System32")):
+            logs.append("WinRE смонтирован через DISM: " + wim)
+            return True, "dism:" + wim, ""
+        if combined:
+            logs.append("DISM /Mount-Image: " + combined[-400:])
+            last_error = combined
+    return False, "", last_error or "Не удалось смонтировать образ WinRE."
+
+
+def _winre_unmount_image(mount_dir, method, commit, logs=None, timeout=900):
+    """Unmount the WinRE image mounted into mount_dir. Returns (ok, error_text)."""
+    logs = logs if logs is not None else []
+    if str(method).startswith("dism:"):
+        dism = _winre_tool("dism.exe")
+        args = [dism, "/English", "/Unmount-Image", "/MountDir:" + mount_dir,
+                "/Commit" if commit else "/Discard"]
+        ok, out, err = _run_console(args, timeout=timeout)
+        combined = _combine_console_output(out, err)
+        if combined:
+            logs.append("DISM /Unmount-Image: " + combined[-400:])
+        if ok:
+            return True, ""
+        return False, combined or "DISM не смог размонтировать образ."
+    reagentc = _winre_tool("reagentc.exe")
+    flag = "/commit" if commit else "/discard"
+    ok, out, err = _run_console(
+        [reagentc, "/unmountre", "/path", mount_dir, flag], timeout=timeout)
+    combined = _combine_console_output(out, err)
+    if not ok:
+        ok2, out2, err2 = _run_console([reagentc, "/unmountre", flag], timeout=timeout)
+        combined2 = _combine_console_output(out2, err2)
+        if ok2:
+            ok, combined = True, combined2
+        elif combined2:
+            combined = (combined + "\n" + combined2).strip()
+    if combined:
+        logs.append("reagentc /unmountre: " + combined[-400:])
+    if not ok:
+        return False, combined or "reagentc не смог размонтировать образ."
+    if os.path.isdir(os.path.join(mount_dir, "Windows", "System32")):
+        return False, "reagentc сообщил об успехе, но образ всё ещё смонтирован: " + mount_dir
+    return True, ""
+
+
+def _winre_cleanup_mount_dir(mount_dir):
+    try:
+        if (os.path.isdir(mount_dir)
+                and not os.path.isdir(os.path.join(mount_dir, "Windows", "System32"))):
+            shutil.rmtree(mount_dir, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def _winre_restore_image_files(mount_dir, original_bytes, original_exists,
+                               installed_files=None, previous_exe_backup=None):
+    """Restore winpeshl.ini and remove NoVir files inside a mounted image."""
+    winpeshl_path = os.path.join(mount_dir, WINRE_PESHL_REL)
+    if original_exists:
+        _atomic_write_bytes(winpeshl_path, original_bytes or b"")
+    else:
+        try:
+            if os.path.exists(winpeshl_path):
+                try:
+                    os.chmod(winpeshl_path, 0o666)
+                except OSError:
+                    pass
+                os.remove(winpeshl_path)
+        except FileNotFoundError:
+            pass
+    relative_files = ["Tools\\NoVir.exe", "Tools\\NoVir.cmd"]
+    for rel in installed_files or []:
+        rel_clean = str(rel or "").replace("/", "\\").lstrip("\\")
+        if not rel_clean or ".." in rel_clean.split("\\"):
+            continue
+        if rel_clean.lower() not in [item.lower() for item in relative_files]:
+            relative_files.append(rel_clean)
+    for rel in relative_files:
+        target = os.path.join(mount_dir, rel)
+        try:
+            if os.path.isfile(target):
+                try:
+                    os.chmod(target, 0o666)
+                except OSError:
+                    pass
+                os.remove(target)
+        except OSError:
+            pass
+    if previous_exe_backup and os.path.isfile(previous_exe_backup):
+        tools_dir = os.path.join(mount_dir, "Tools")
+        os.makedirs(tools_dir, exist_ok=True)
+        target_exe = os.path.join(tools_dir, "NoVir.exe")
+        temp_exe = target_exe + ".novir_rollback_tmp"
+        if os.path.exists(target_exe):
+            try:
+                os.chmod(target_exe, 0o666)
+            except OSError:
+                pass
+            os.remove(target_exe)
+        shutil.copy2(previous_exe_backup, temp_exe)
+        os.replace(temp_exe, target_exe)
+    tools_dir = os.path.join(mount_dir, "Tools")
+    try:
+        if os.path.isdir(tools_dir) and not os.listdir(tools_dir):
+            os.rmdir(tools_dir)
+    except OSError:
+        pass
+
+
+def _winre_reagentc_info():
+    ok, out, err = _run_console([_winre_tool("reagentc.exe"), "/info"], timeout=30)
+    combined = _combine_console_output(out, err)
+    if ok:
+        return True, _parse_reagentc_info(out or combined), ""
+    return False, {"enabled": None, "location": "", "bcd_guid": ""}, combined
+
+
+def _winre_verify_reagentc(logs=None, try_enable=True):
+    """Check that Windows RE is enabled and reachable after image operations."""
+    if DRY_RUN:
+        return {"ok": True, "enabled": None, "location": "", "error": ""}
+    ok, info, raw = _winre_reagentc_info()
+    if ok and info.get("enabled") is True:
+        return {"ok": True, "enabled": True, "location": info.get("location", ""), "error": ""}
+    if ok and info.get("enabled") is None and not raw:
+        return {"ok": True, "enabled": None, "location": info.get("location", ""), "error": ""}
+    reenabled = False
+    if try_enable:
+        eok, eout, eerr = _run_console(
+            [_winre_tool("reagentc.exe"), "/enable"], timeout=120)
+        ecomb = _combine_console_output(eout, eerr)
+        _winre_log(logs, "reagentc /enable: " + (ecomb[-300:] or ("OK" if eok else "ошибка")))
+        ok2, info2, raw2 = _winre_reagentc_info()
+        if ok2 and info2.get("enabled") is True:
+            return {"ok": True, "enabled": True, "location": info2.get("location", ""),
+                    "error": "", "reenabled": True}
+        raw = raw2 or raw or ecomb
+        reenabled = True
+    return {"ok": False, "enabled": False if ok else None, "location": "",
+            "error": raw or "reagentc /info не подтвердил состояние WinRE.", "tried_enable": reenabled}
+
+
+def _winre_integration_result(success, message="", error="", logs=None, status=None):
+    return {
+        "success": bool(success),
+        "message": message or "",
+        "error": error or "",
+        "logs": list(logs or []),
+        "status": status,
+    }
+
+
+def _winre_progress(progress, text):
+    if progress is None:
+        return
+    try:
+        progress(text)
+    except Exception:
+        pass
+
+
+def _winre_log(logs, message):
+    if message:
+        logs.append(str(message))
+    try:
+        logger.log("WinRE_Integration", "info", str(message)[:400])
+    except Exception:
+        pass
+
+
+def winre_get_status():
+    """Collect WinRE and NoVir-integration state without modifying anything."""
+    status = {
+        "ok": True, "is_winre": _winre_is_running_inside(),
+        "admin": bool(check_admin_status()), "xml": None,
+        "reagentc_ok": False, "reagentc_error": "",
+        "winre_enabled": None, "winre_enabled_source": "",
+        "winre_location": "", "winre_volume_guid": "", "recovery_guid": "",
+        "bcd_ok": False, "bcd_error": "", "boot_entry_guid": "",
+        "manifest": None, "installed_at": "", "app_version": "",
+        "exe_path": "", "exe_error": "", "exe_size": 0,
+        "update_available": False, "install_state": "none",
+        "winre_install_present": False, "error": "",
+    }
+    try:
+        xml = _winre_read_reagent_xml()
+        status["xml"] = xml
+        if xml.get("installed") is not None:
+            status["winre_enabled"] = bool(xml.get("installed"))
+            status["winre_enabled_source"] = "xml"
+        if xml.get("location"):
+            status["winre_location"] = xml.get("location")
+        if xml.get("volume_guid"):
+            status["winre_volume_guid"] = xml.get("volume_guid")
+        if xml.get("bcd_guid"):
+            status["recovery_guid"] = xml.get("bcd_guid")
+
+        if not status["is_winre"] and status["admin"]:
+            ok, info, raw_info = _winre_reagentc_info()
+            status["reagentc_ok"] = bool(ok)
+            if ok:
+                if info.get("enabled") is not None:
+                    status["winre_enabled"] = info["enabled"]
+                    status["winre_enabled_source"] = "reagentc"
+                if info.get("location"):
+                    status["winre_location"] = info["location"]
+                if info.get("bcd_guid"):
+                    status["recovery_guid"] = info["bcd_guid"]
+            else:
+                status["reagentc_error"] = raw_info[-600:]
+            blocks, bcd_err = _bcd_enumerate(timeout=30)
+            if blocks is not None:
+                status["bcd_ok"] = True
+                status["boot_entry_guid"] = _bcd_find_entry(blocks, WINRE_BOOT_ENTRY_DESC)
+                if not status["recovery_guid"]:
+                    status["recovery_guid"] = _bcd_current_recovery_guid(blocks)
+            else:
+                status["bcd_error"] = (bcd_err or "")[-600:]
+
+        manifest = _winre_load_manifest()
+        status["manifest"] = manifest
+        exe_path, exe_error = _winre_find_source_exe()
+        status["exe_path"] = exe_path
+        status["exe_error"] = exe_error
+        if exe_path:
+            try:
+                status["exe_size"] = os.path.getsize(exe_path)
+            except OSError:
+                pass
+
+        manifest_guid = _normalize_bcd_guid((manifest or {}).get("bcd_guid", ""))
+        if not status["bcd_ok"] and not status["boot_entry_guid"] and manifest_guid:
+            # bcdedit is unavailable (typically not elevated): trust the manifest.
+            status["boot_entry_guid"] = manifest_guid
+        entry_present = bool(status["boot_entry_guid"])
+        manifest_present = isinstance(manifest, dict)
+        if manifest_present:
+            status["installed_at"] = str(manifest.get("installed_at") or "")
+            status["app_version"] = str(manifest.get("app_version") or "")
+            if exe_path:
+                try:
+                    expected_size = int(manifest.get("exe_size") or -1)
+                    same = (status["exe_size"] == expected_size
+                            and _file_sha256(exe_path) == manifest.get("exe_sha256"))
+                except (OSError, ValueError, TypeError):
+                    same = False
+                status["update_available"] = not same
+        if status["is_winre"]:
+            state = "inside_winre"
+        elif manifest_present and status["bcd_ok"] and not entry_present:
+            state = "incomplete"
+        elif manifest_present:
+            state = "update_available" if status["update_available"] else "installed"
+        elif entry_present:
+            state = "incomplete"
+        else:
+            state = "none"
+        status["install_state"] = state
+        status["winre_install_present"] = bool(
+            manifest_present or entry_present or state in ("installed", "update_available"))
+    except Exception as error:
+        status["ok"] = False
+        status["error"] = str(error)
+    return status
+
+
+def _winre_bcd_add_entry(recovery_guid, logs=None):
+    """Clone the WinRE boot entry as 'NoVir Recovery' and adjust bootmgr menu."""
+    logs = logs if logs is not None else []
+    bcdedit = _winre_tool("bcdedit.exe")
+    result = {
+        "ok": False, "guid": "", "created": False, "error": "",
+        "entry_displayorder_added": False, "bootmgr_changes": {},
+    }
+    recovery_guid = _normalize_bcd_guid(recovery_guid)
+    if not recovery_guid:
+        result["error"] = "Не удалось определить GUID загрузочной записи WinRE в BCD."
+        return result
+    blocks, bcd_err = _bcd_enumerate()
+    if blocks is None:
+        result["error"] = "Не удалось прочитать конфигурацию BCD (bcdedit): " + (bcd_err or "")
+        return result
+    if _bcd_find_block(blocks, recovery_guid) is None:
+        result["error"] = "Запись WinRE %s не найдена в BCD." % recovery_guid
+        return result
+
+    entry_guid = _bcd_find_entry(blocks, WINRE_BOOT_ENTRY_DESC)
+    created = False
+    if not entry_guid:
+        ok, out, err = _run_console(
+            [bcdedit, "/copy", recovery_guid, "/d", WINRE_BOOT_ENTRY_DESC], timeout=60)
+        combined = _combine_console_output(out, err)
+        if not ok:
+            result["error"] = ("bcdedit /copy не создал запись «%s»: %s"
+                               % (WINRE_BOOT_ENTRY_DESC, combined))
+            return result
+        created = True
+        entry_guid = _normalize_bcd_guid(combined)
+        check_blocks, _ = _bcd_enumerate()
+        found_by_desc = _bcd_find_entry(check_blocks or [], WINRE_BOOT_ENTRY_DESC)
+        if created and (not entry_guid or _bcd_find_block(check_blocks or [], entry_guid) is None
+                        or entry_guid == recovery_guid):
+            entry_guid = found_by_desc
+        if not entry_guid or entry_guid == recovery_guid:
+            entry_guid = found_by_desc
+        if not entry_guid or entry_guid == recovery_guid:
+            result["error"] = "Не удалось получить GUID созданной записи «%s»." % WINRE_BOOT_ENTRY_DESC
+            return result
+        _winre_log(logs, "Создана запись BCD «%s»: %s" % (WINRE_BOOT_ENTRY_DESC, entry_guid))
+        if check_blocks is not None:
+            blocks = check_blocks
+    else:
+        _winre_log(logs, "Используется существующая запись BCD «%s»: %s" % (WINRE_BOOT_ENTRY_DESC, entry_guid))
+    result["guid"] = entry_guid
+    result["created"] = created
+
+    bootmgr_block = _bcd_find_block(blocks, "{bootmgr}") or {}
+    displayorder = str(bootmgr_block.get("displayorder", "")).lower()
+    if entry_guid.lower() not in displayorder:
+        ok, out, err = _run_console(
+            [bcdedit, "/displayorder", entry_guid, "/addlast"], timeout=60)
+        if not ok:
+            result["error"] = ("bcdedit /displayorder не добавил «%s» в меню загрузки: %s"
+                               % (WINRE_BOOT_ENTRY_DESC, _combine_console_output(out, err)))
+            return result
+        result["entry_displayorder_added"] = True
+        _winre_log(logs, "Пункт «%s» добавлен в меню загрузки." % WINRE_BOOT_ENTRY_DESC)
+
+    settings = _bcd_bootmgr_settings(blocks)
+    changes = {}
+    if settings.get("displaybootmenu") is not True:
+        ok, out, err = _run_console(
+            [bcdedit, "/set", "{bootmgr}", "displaybootmenu", "Yes"], timeout=60)
+        if not ok:
+            result["error"] = "Не удалось включить меню загрузки: " + _combine_console_output(out, err)
+            result["bootmgr_changes"] = changes
+            return result
+        changes["displaybootmenu_changed"] = True
+        changes["displaybootmenu_old"] = "No"
+        result["bootmgr_changes"] = changes
+        _winre_log(logs, "Включено меню выбора загрузки Windows (displaybootmenu).")
+
+    current_timeout = settings.get("timeout")
+    if current_timeout is None or current_timeout < WINRE_MIN_TIMEOUT:
+        ok, out, err = _run_console(
+            [bcdedit, "/set", "{bootmgr}", "timeout", str(WINRE_DEFAULT_TIMEOUT)], timeout=60)
+        if not ok:
+            result["error"] = ("Не удалось изменить таймаут меню загрузки: "
+                               + _combine_console_output(out, err))
+            result["bootmgr_changes"] = changes
+            return result
+        changes["timeout_changed"] = True
+        changes["timeout_old"] = settings.get("timeout_raw")
+        result["bootmgr_changes"] = changes
+        _winre_log(logs, "Таймаут меню загрузки: %s с." % WINRE_DEFAULT_TIMEOUT)
+
+    result["ok"] = True
+    return result
+
+
+def _winre_restore_bootmgr(changes, logs=None):
+    changes = changes if isinstance(changes, dict) else {}
+    logs = logs if logs is not None else []
+    bcdedit = _winre_tool("bcdedit.exe")
+    ok_all = True
+    if changes.get("displaybootmenu_changed"):
+        ok, out, err = _run_console(
+            [bcdedit, "/set", "{bootmgr}", "displaybootmenu", "No"], timeout=60)
+        if not ok:
+            ok_all = False
+            _winre_log(logs, "Не удалось вернуть displaybootmenu: " + _combine_console_output(out, err))
+    if changes.get("timeout_changed"):
+        old_raw = changes.get("timeout_old")
+        old_text = "" if old_raw is None else str(old_raw).strip()
+        if old_text == "":
+            args = [bcdedit, "/deletevalue", "{bootmgr}", "timeout"]
+        else:
+            args = [bcdedit, "/set", "{bootmgr}", "timeout", old_text]
+        ok, out, err = _run_console(args, timeout=60)
+        if not ok:
+            ok_all = False
+            _winre_log(logs, "Не удалось вернуть timeout меню загрузки: " + _combine_console_output(out, err))
+    return ok_all
+
+
+def _winre_delete_boot_entry(guid, logs=None):
+    guid = _normalize_bcd_guid(guid)
+    if not guid:
+        return True
+    logs = logs if logs is not None else []
+    bcdedit = _winre_tool("bcdedit.exe")
+    ok, out, err = _run_console([bcdedit, "/delete", guid, "/f"], timeout=60)
+    combined = _combine_console_output(out, err)
+    if ok:
+        _winre_log(logs, "Загрузочная запись %s удалена из BCD." % guid)
+        return True
+    blocks, _ = _bcd_enumerate()
+    if blocks is not None and _bcd_find_block(blocks, guid) is None:
+        return True
+    _winre_log(logs, "Не удалось удалить запись %s из BCD: %s" % (guid, combined))
+    return False
+
+
+def _winre_bcd_remove_from_displayorder(guid, logs=None):
+    guid = _normalize_bcd_guid(guid)
+    if not guid:
+        return True
+    logs = logs if logs is not None else []
+    ok, out, err = _run_console(
+        [_winre_tool("bcdedit.exe"), "/displayorder", guid, "/remove"], timeout=60)
+    if not ok:
+        _winre_log(logs, "Не удалось убрать %s из displayorder: %s"
+                   % (guid, _combine_console_output(out, err)))
+    return bool(ok)
+
+
+def _winre_rollback_image_change(restore_info, location, logs=None, volume_guid=""):
+    """Remount the committed WinRE image and restore original winpeshl.ini/files."""
+    logs = logs if logs is not None else []
+    rollback_dir = None
+    try:
+        rollback_dir = tempfile.mkdtemp(prefix="novir_winre_rb_", dir=tempfile.gettempdir())
+        ok, method, error = _winre_mount_image(rollback_dir, location, logs, volume_guid)
+        if not ok:
+            return False, "Не удалось смонтировать WinRE для отката: " + (error or "")
+        try:
+            _winre_restore_image_files(
+                rollback_dir,
+                restore_info.get("original_bytes"),
+                bool(restore_info.get("original_exists")),
+                restore_info.get("installed_files"),
+                restore_info.get("previous_exe_backup"),
+            )
+        except OSError as exc:
+            _winre_unmount_image(rollback_dir, method, False, logs)
+            return False, "Не удалось восстановить файлы в образе WinRE: %s" % exc
+        ok_unmount, unmount_error = _winre_unmount_image(rollback_dir, method, True, logs)
+        if not ok_unmount:
+            return False, "Не удалось зафиксировать откат образа WinRE: " + (unmount_error or "")
+        return True, ""
+    finally:
+        if rollback_dir:
+            _winre_cleanup_mount_dir(rollback_dir)
+
+
+def _winre_rollback_bcd(bcd_result, logs):
+    """Undo BCD entry creation and bootmgr changes after a failed install."""
+    if not isinstance(bcd_result, dict):
+        return
+    changes = bcd_result.get("bootmgr_changes") or {}
+    if changes:
+        _winre_restore_bootmgr(changes, logs)
+    guid = bcd_result.get("guid") or ""
+    if bcd_result.get("created") and guid:
+        _winre_delete_boot_entry(guid, logs)
+    elif bcd_result.get("entry_displayorder_added") and guid:
+        _winre_bcd_remove_from_displayorder(guid, logs)
+
+
+def winre_integration_install(source_exe=None, progress=None):
+    """Embed NoVir into WinRE and add the 'NoVir Recovery' boot menu entry.
+
+    Returns {"success", "message", "error", "logs", "status"}.
+    """
+    logs = []
+    backup_dir = None
+    _winre_progress(progress, "Проверка WinRE…")
+
+    def cleanup_previous_exe():
+        nonlocal backup_dir
+        if backup_dir:
+            shutil.rmtree(backup_dir, ignore_errors=True)
+            backup_dir = None
+
+    def fail(message):
+        cleanup_previous_exe()
+        try:
+            logger.log("WinRE_Integration", "error", str(message)[:400])
+        except Exception:
+            pass
+        return _winre_integration_result(False, error=message, logs=logs)
+
+    if _winre_is_running_inside():
+        return fail("Встройка в WinRE выполняется из обычной Windows, а не из WinRE.")
+    if not check_admin_status():
+        return fail("Нужны права администратора: запустите NoVir от имени администратора.")
+    exe_path, exe_error = _winre_find_source_exe(source_exe)
+    if not exe_path:
+        return fail(exe_error)
+    try:
+        exe_size = os.path.getsize(exe_path)
+        exe_hash = _file_sha256(exe_path)
+    except OSError as error:
+        return fail("Не удалось прочитать NoVir.exe: %s" % error)
+    if exe_size <= 0:
+        return fail("Файл NoVir.exe пуст.")
+
+    state = winre_get_status()
+    if state.get("winre_enabled") is False:
+        return fail("Windows RE отключён. Включите его командой reagentc /enable и повторите.")
+    if state.get("winre_enabled") is None and not state.get("reagentc_ok"):
+        if not (state.get("xml") or {}).get("exists"):
+            return fail("Не удалось определить состояние WinRE: "
+                        + (state.get("reagentc_error") or "reagentc /info недоступен."))
+    recovery_guid = state.get("recovery_guid") or ""
+    if not recovery_guid:
+        return fail("Не удалось определить GUID записи WinRE в BCD (ReAgent.xml / reagentc).")
+    previous_manifest = state.get("manifest")
+    previous_manifest = previous_manifest if isinstance(previous_manifest, dict) else None
+    winre_location = state.get("winre_location") or ""
+    winre_volume_guid = state.get("winre_volume_guid") or ""
+    _winre_log(logs, "Источник NoVir: %s (%d байт)" % (exe_path, exe_size))
+
+    _winre_progress(progress, "Монтирование образа WinRE…")
+    mount_dir = tempfile.mkdtemp(prefix="novir_winre_", dir=tempfile.gettempdir())
+    ok, mount_method, mount_error = _winre_mount_image(
+        mount_dir, winre_location, logs, winre_volume_guid)
+    if not ok:
+        _winre_cleanup_mount_dir(mount_dir)
+        return fail("Не удалось смонтировать образ WinRE: " + (mount_error or "неизвестная ошибка"))
+
+    def discard_mount():
+        if bool(os.path.isdir(os.path.join(mount_dir, "Windows", "System32"))):
+            _winre_unmount_image(mount_dir, mount_method, False, logs)
+        _winre_cleanup_mount_dir(mount_dir)
+
+    if not os.path.isfile(os.path.join(mount_dir, "Windows", "System32", "winpeshl.exe")):
+        discard_mount()
+        return fail("Смонтированный образ не похож на WinRE: отсутствует Windows\\System32\\winpeshl.exe.")
+
+    winpeshl_path = os.path.join(mount_dir, WINRE_PESHL_REL)
+    current_bytes = None
+    try:
+        if os.path.isfile(winpeshl_path):
+            with open(winpeshl_path, "rb") as handle:
+                current_bytes = handle.read()
+    except OSError as error:
+        discard_mount()
+        return fail("Не удалось прочитать winpeshl.ini в образе WinRE: %s" % error)
+    current_text = _decode_ini_bytes(current_bytes)
+    managed_now = _winpeshl_is_managed(current_text)
+
+    if managed_now:
+        prev_original_b64 = _WINRE_MISSING
+        if previous_manifest is not None:
+            prev_original_b64 = previous_manifest.get("winpeshl_original_b64", _WINRE_MISSING)
+        if prev_original_b64 is not _WINRE_MISSING:
+            if prev_original_b64 is None:
+                original_exists, original_bytes = False, None
+            else:
+                try:
+                    original_bytes = base64.b64decode(str(prev_original_b64).encode("ascii"))
+                    original_exists = True
+                except Exception:
+                    original_bytes, original_exists = None, False
+        else:
+            derived = _winpeshl_shell_commands(mount_dir, _winpeshl_parse_commands(current_text))
+            if derived:
+                original_bytes = _winpeshl_encode(_winpeshl_plain_render(derived))
+                original_exists = True
+            else:
+                original_bytes, original_exists = None, False
+        original_commands = _winpeshl_parse_commands(_decode_ini_bytes(original_bytes)) if original_exists else []
+    else:
+        original_exists = current_bytes is not None
+        original_bytes = current_bytes
+        original_commands = _winpeshl_parse_commands(current_text) if original_exists else []
+
+    shell_commands = _winpeshl_shell_commands(mount_dir, original_commands)
+    if not shell_commands:
+        discard_mount()
+        return fail("В образе WinRE не найден штатный shell (recenv.exe / cmd.exe) для страховочного запуска.")
+    _winre_log(logs, "Штатный shell после выхода NoVir: "
+               + "; ".join(_winpeshl_command_text(c) for c in shell_commands))
+
+    restore_info = {
+        "original_exists": current_bytes is not None,
+        "original_bytes": current_bytes,
+        "installed_files": ["Tools\\NoVir.exe"],
+        "previous_exe_backup": "",
+    }
+
+    _winre_progress(progress, "Копирование NoVir в образ…")
+    tools_dir = os.path.join(mount_dir, "Tools")
+    target_exe = os.path.join(tools_dir, "NoVir.exe")
+    try:
+        os.makedirs(tools_dir, exist_ok=True)
+        try:
+            free_bytes = shutil.disk_usage(mount_dir).free
+        except OSError:
+            free_bytes = None
+        needed = exe_size + WINRE_MIN_FREE_MARGIN
+        if free_bytes is not None and free_bytes < needed:
+            raise OSError(
+                "Недостаточно свободного места в образе WinRE: свободно %.1f МБ, нужно %.1f МБ."
+                % (free_bytes / 1048576.0, needed / 1048576.0))
+        if os.path.isfile(target_exe):
+            backup_dir = tempfile.mkdtemp(prefix="novir_winre_prev_", dir=tempfile.gettempdir())
+            previous_backup = os.path.join(backup_dir, "NoVir.exe")
+            try:
+                shutil.copy2(target_exe, previous_backup)
+            except OSError:
+                try:
+                    os.chmod(target_exe, 0o666)
+                except OSError:
+                    pass
+                shutil.copy2(target_exe, previous_backup)
+            restore_info["previous_exe_backup"] = previous_backup
+        temp_exe = target_exe + ".novir_tmp"
+        if os.path.exists(temp_exe):
+            os.remove(temp_exe)
+        if os.path.exists(target_exe):
+            try:
+                os.chmod(target_exe, 0o666)
+            except OSError:
+                pass
+        shutil.copy2(exe_path, temp_exe)
+        os.replace(temp_exe, target_exe)
+        if _file_sha256(target_exe) != exe_hash:
+            raise OSError("Копия NoVir.exe в образе повреждена (несовпадение SHA-256).")
+    except OSError as error:
+        discard_mount()
+        return fail("Не удалось записать NoVir.exe в образ WinRE: %s" % error)
+
+    _winre_progress(progress, "Настройка запуска NoVir в WinRE…")
+    new_bytes = _winpeshl_encode(_winpeshl_render(shell_commands))
+    try:
+        _atomic_write_bytes(winpeshl_path, new_bytes)
+    except OSError as error:
+        discard_mount()
+        return fail("Не удалось записать winpeshl.ini в образ WinRE: %s" % error)
+
+    _winre_progress(progress, "Сохранение изменений в образе…")
+    ok, unmount_error = _winre_unmount_image(mount_dir, mount_method, True, logs)
+    if not ok:
+        _winre_unmount_image(mount_dir, mount_method, False, logs)
+        _winre_cleanup_mount_dir(mount_dir)
+        return fail("Не удалось сохранить изменения в образе WinRE: " + (unmount_error or ""))
+    _winre_cleanup_mount_dir(mount_dir)
+
+    _winre_progress(progress, "Проверка WinRE…")
+    verify = _winre_verify_reagentc(logs, try_enable=True)
+    if not verify.get("ok"):
+        restored, rollback_msg = _winre_rollback_image_change(
+            restore_info, winre_location, logs, winre_volume_guid)
+        verify2 = _winre_verify_reagentc(logs, try_enable=True)
+        message = "WinRE не подтверждён после изменения образа: " + (verify.get("error") or "")
+        if restored:
+            message += " Изменения образа откатаны."
+            if not verify2.get("ok"):
+                message += " WinRE всё ещё не подтверждён: " + (verify2.get("error") or "")
+        else:
+            message += " Откат образа не выполнен: " + rollback_msg
+        return fail(message)
+
+    _winre_progress(progress, "Создание пункта меню «NoVir Recovery»…")
+    bcd_result = _winre_bcd_add_entry(recovery_guid, logs)
+    if not bcd_result.get("ok"):
+        _winre_rollback_bcd(bcd_result, logs)
+        restored, rollback_msg = _winre_rollback_image_change(
+            restore_info, winre_location, logs, winre_volume_guid)
+        message = bcd_result.get("error") or "Не удалось создать пункт меню «NoVir Recovery»."
+        if restored:
+            message += " Изменения образа откатаны."
+        else:
+            message += " Откат образа не выполнен: " + rollback_msg
+        return fail(message)
+
+    _winre_progress(progress, "Сохранение настроек интеграции…")
+    bootmgr_changes = dict(bcd_result.get("bootmgr_changes") or {})
+    previous_changes = (previous_manifest or {}).get("bootmgr_changes") if isinstance(previous_manifest, dict) else None
+    if isinstance(previous_changes, dict):
+        if previous_changes.get("displaybootmenu_changed"):
+            bootmgr_changes["displaybootmenu_changed"] = True
+            bootmgr_changes["displaybootmenu_old"] = previous_changes.get("displaybootmenu_old", "No")
+        if previous_changes.get("timeout_changed"):
+            bootmgr_changes["timeout_changed"] = True
+            bootmgr_changes["timeout_old"] = previous_changes.get("timeout_old")
+    manifest = {
+        "schema": WINRE_INTEGRATION_SCHEMA,
+        "app_version": CURRENT_VERSION,
+        "installed_at": datetime.now().isoformat(timespec="seconds"),
+        "exe_sha256": exe_hash,
+        "exe_size": exe_size,
+        "source_name": os.path.basename(exe_path),
+        "source_path": exe_path,
+        "installed_file": "Tools\\NoVir.exe",
+        "winpeshl_original_b64": (
+            base64.b64encode(original_bytes).decode("ascii")
+            if (original_exists and original_bytes is not None) else None),
+        "winpeshl_original_sha256": (
+            hashlib.sha256(original_bytes).hexdigest()
+            if (original_exists and original_bytes is not None) else ""),
+        "winpeshl_integrated_sha256": hashlib.sha256(new_bytes).hexdigest(),
+        "shell_chain": [_winpeshl_command_text(c) for c in shell_commands],
+        "recovery_guid": _normalize_bcd_guid(recovery_guid),
+        "bcd_guid": bcd_result.get("guid", ""),
+        "bcd_created": bool(bcd_result.get("created")),
+        "bootmgr_changes": bootmgr_changes,
+        "winre_location": winre_location,
+        "winre_volume_guid": winre_volume_guid,
+    }
+    try:
+        _winre_write_manifest(manifest)
+    except OSError as error:
+        _winre_rollback_bcd(bcd_result, logs)
+        restored, rollback_msg = _winre_rollback_image_change(
+            restore_info, winre_location, logs, winre_volume_guid)
+        message = "Не удалось сохранить манифест интеграции: %s" % error
+        if restored:
+            message += " Изменения образа откатаны."
+        else:
+            message += " Откат образа не выполнен: " + rollback_msg
+        return fail(message)
+
+    _winre_progress(progress, "Готово")
+    cleanup_previous_exe()
+    message = "NoVir встроен в WinRE. Пункт меню загрузки: «NoVir Recovery»."
+    try:
+        logger.log("WinRE_Integration", "success", message)
+    except Exception:
+        pass
+    new_state = None
+    try:
+        new_state = winre_get_status()
+    except Exception:
+        new_state = None
+    return _winre_integration_result(True, message=message, logs=logs, status=new_state)
+
+
+def _winre_safe_remove_file(mount_dir, relative):
+    """Delete a file under mount_dir from a manifest-provided relative path."""
+    rel = str(relative or "").replace("/", "\\").strip().lstrip("\\")
+    if not rel:
+        return False
+    parts = [part for part in rel.split("\\") if part]
+    if not parts or any(part in (".", "..") for part in parts):
+        return False
+    if re.match(r"^[A-Za-z]:", rel):
+        return False
+    # Only NoVir files inside the image's Tools folder may be removed.
+    if parts[0].lower() != "tools":
+        return False
+    if len(parts) != 2 or not parts[1].lower().startswith("novir"):
+        return False
+    target = os.path.join(mount_dir, *parts)
+    try:
+        if not os.path.isfile(target):
+            return False
+        try:
+            os.chmod(target, 0o666)
+        except OSError:
+            pass
+        os.remove(target)
+        return True
+    except OSError:
+        return False
+
+
+def winre_integration_uninstall(progress=None):
+    """Remove NoVir from WinRE, delete the boot entry and restore BCD settings.
+
+    The stock Windows recovery chain (recenv.exe) is kept intact.
+    Returns {"success", "message", "error", "logs", "status"}.
+    """
+    logs = []
+    _winre_progress(progress, "Проверка WinRE…")
+
+    def fail(message):
+        try:
+            logger.log("WinRE_Integration", "error", str(message)[:400])
+        except Exception:
+            pass
+        return _winre_integration_result(False, error=message, logs=logs)
+
+    if _winre_is_running_inside():
+        return fail("Удаление интеграции выполняется из обычной Windows, а не из WinRE.")
+    if not check_admin_status():
+        return fail("Нужны права администратора: запустите NoVir от имени администратора.")
+
+    state = winre_get_status()
+    manifest = state.get("manifest") if isinstance(state.get("manifest"), dict) else None
+    winre_location = state.get("winre_location") or (manifest or {}).get("winre_location", "")
+    winre_volume_guid = state.get("winre_volume_guid") or (manifest or {}).get("winre_volume_guid", "")
+
+    blocks, bcd_err = _bcd_enumerate(timeout=60)
+    if blocks is None:
+        return fail("Не удалось прочитать конфигурацию BCD (bcdedit): " + (bcd_err or ""))
+    entries = []
+    for block in blocks:
+        guid = _normalize_bcd_guid(block.get("identifier", ""))
+        if not guid or guid in ("{bootmgr}", "{fwbootmgr}"):
+            continue
+        desc = str(block.get("description", "")).strip().lower()
+        if desc == WINRE_BOOT_ENTRY_DESC.lower() and guid not in entries:
+            entries.append(guid)
+    manifest_guid = _normalize_bcd_guid((manifest or {}).get("bcd_guid", ""))
+    if (manifest_guid and manifest_guid not in entries
+            and _bcd_find_block(blocks, manifest_guid) is not None):
+        entries.append(manifest_guid)
+
+    _winre_progress(progress, "Монтирование образа WinRE…")
+    mount_dir = tempfile.mkdtemp(prefix="novir_winre_rm_", dir=tempfile.gettempdir())
+    ok, mount_method, mount_error = _winre_mount_image(
+        mount_dir, winre_location, logs, winre_volume_guid)
+    if not ok:
+        _winre_cleanup_mount_dir(mount_dir)
+        return fail("Не удалось смонтировать образ WinRE для удаления интеграции: "
+                    + (mount_error or "неизвестная ошибка"))
+
+    def discard_mount():
+        if os.path.isdir(os.path.join(mount_dir, "Windows", "System32")):
+            _winre_unmount_image(mount_dir, mount_method, False, logs)
+        _winre_cleanup_mount_dir(mount_dir)
+
+    if not os.path.isfile(os.path.join(mount_dir, "Windows", "System32", "winpeshl.exe")):
+        discard_mount()
+        return fail("Смонтированный образ не похож на WinRE: отсутствует Windows\\System32\\winpeshl.exe.")
+
+    winpeshl_path = os.path.join(mount_dir, WINRE_PESHL_REL)
+    current_bytes = None
+    try:
+        if os.path.isfile(winpeshl_path):
+            with open(winpeshl_path, "rb") as handle:
+                current_bytes = handle.read()
+    except OSError as error:
+        discard_mount()
+        return fail("Не удалось прочитать winpeshl.ini в образе WinRE: %s" % error)
+    current_text = _decode_ini_bytes(current_bytes)
+    managed_now = _winpeshl_is_managed(current_text)
+    image_changed = False
+
+    _winre_progress(progress, "Удаление NoVir из образа WinRE…")
+    if managed_now:
+        original_bytes = None
+        original_known = False
+        if manifest is not None and "winpeshl_original_b64" in manifest:
+            saved = manifest.get("winpeshl_original_b64")
+            if saved is None:
+                original_known = True
+                original_bytes = None
+            else:
+                try:
+                    original_bytes = base64.b64decode(str(saved).encode("ascii"))
+                    original_known = True
+                except Exception:
+                    original_known = False
+        if not original_known:
+            derived = _winpeshl_shell_commands(
+                mount_dir, _winpeshl_parse_commands(current_text))
+            if derived:
+                original_bytes = _winpeshl_encode(_winpeshl_plain_render(derived))
+                original_known = True
+            else:
+                original_bytes = None
+                original_known = True
+        try:
+            if original_bytes is None:
+                try:
+                    os.chmod(winpeshl_path, 0o666)
+                except OSError:
+                    pass
+                os.remove(winpeshl_path)
+            else:
+                _atomic_write_bytes(winpeshl_path, original_bytes)
+            image_changed = True
+        except OSError as error:
+            discard_mount()
+            return fail("Не удалось восстановить штатный winpeshl.ini в образе WinRE: %s" % error)
+        if original_bytes is not None:
+            check_text = _decode_ini_bytes(original_bytes)
+        else:
+            check_text = ""
+        if _winpeshl_is_managed(check_text):
+            discard_mount()
+            return fail("Сохранённый winpeshl.ini содержит ссылку на NoVir — откат остановлен.")
+        _winre_log(logs, "Штатный запуск WinRE восстановлен"
+                   + (" (исходный winpeshl.ini)." if original_bytes is not None
+                      else " (winpeshl.ini удалён)."))
+
+    remove_targets = ["Tools\\NoVir.exe", "Tools\\NoVir.cmd"]
+    for rel in (manifest or {}).get("installed_files") or []:
+        rel_clean = str(rel or "").replace("/", "\\").strip().lstrip("\\")
+        parts = [part for part in rel_clean.split("\\") if part]
+        if (len(parts) == 2 and parts[0].lower() == "tools"
+                and parts[1].lower().startswith("novir")
+                and rel_clean.lower() not in [item.lower() for item in remove_targets]):
+            remove_targets.append(rel_clean)
+    for rel in remove_targets:
+        if _winre_safe_remove_file(mount_dir, rel):
+            image_changed = True
+            _winre_log(logs, "Удалён файл образа: " + rel.replace("/", "\\"))
+    leftovers = [
+        rel for rel in remove_targets
+        if os.path.exists(os.path.join(mount_dir, rel))
+    ]
+    if leftovers:
+        discard_mount()
+        return fail("Не удалось удалить файлы NoVir из образа WinRE: "
+                    + ", ".join(rel.replace("/", "\\") for rel in leftovers))
+    tools_dir = os.path.join(mount_dir, "Tools")
+    try:
+        if os.path.isdir(tools_dir) and not os.listdir(tools_dir):
+            os.rmdir(tools_dir)
+    except OSError:
+        pass
+
+    if not entries and not image_changed and manifest is None:
+        discard_mount()
+        return _winre_integration_result(
+            True, message="NoVir не встроен в WinRE — удалять нечего.", logs=logs)
+
+    if image_changed:
+        _winre_progress(progress, "Сохранение изменений в образе…")
+        ok, unmount_error = _winre_unmount_image(mount_dir, mount_method, True, logs)
+        if not ok:
+            ok_discard, discard_error = _winre_unmount_image(mount_dir, mount_method, False, logs)
+            if ok_discard:
+                _winre_cleanup_mount_dir(mount_dir)
+            message = "Не удалось сохранить удаление NoVir из образа WinRE: " + (unmount_error or "")
+            if ok_discard:
+                message += " Изменения образа отменены (discard)."
+            else:
+                message += " Образ остался смонтирован в %s%s" % (
+                    mount_dir, (": " + discard_error) if discard_error else "")
+            return fail(message)
+    else:
+        _winre_unmount_image(mount_dir, mount_method, False, logs)
+    _winre_cleanup_mount_dir(mount_dir)
+
+    _winre_progress(progress, "Проверка WinRE…")
+    verify = _winre_verify_reagentc(logs, try_enable=False)
+    warnings = []
+    if not verify.get("ok"):
+        warnings.append("WinRE не подтверждён через reagentc: " + (verify.get("error") or ""))
+
+    _winre_progress(progress, "Удаление пункта меню «NoVir Recovery»…")
+    failed_entries = []
+    if entries:
+        for guid in entries:
+            _winre_bcd_remove_from_displayorder(guid, logs)
+            if not _winre_delete_boot_entry(guid, logs):
+                failed_entries.append(guid)
+        blocks_after, after_err = _bcd_enumerate(timeout=60)
+        if blocks_after is not None:
+            still = []
+            for guid in entries:
+                if _bcd_find_block(blocks_after, guid) is not None:
+                    still.append(guid)
+            leftover = _bcd_find_entry(blocks_after, WINRE_BOOT_ENTRY_DESC)
+            if leftover and leftover not in still:
+                still.append(leftover)
+            failed_entries = still
+        elif failed_entries:
+            pass
+        else:
+            warnings.append("Не удалось перечитать BCD после удаления записи: " + (after_err or ""))
+        if failed_entries:
+            return fail("Файлы NoVir из WinRE удалены, но загрузочная запись «%s» не удалена: %s. "
+                        "Повторите удаление — манифест сохранён для отката."
+                        % (WINRE_BOOT_ENTRY_DESC, ", ".join(failed_entries)))
+
+    if manifest is not None and manifest.get("bootmgr_changes"):
+        _winre_progress(progress, "Восстановление настроек меню загрузки…")
+        if not _winre_restore_bootmgr(manifest.get("bootmgr_changes"), logs):
+            return fail("Запись «%s» удалена, но не удалось вернуть исходные настройки меню "
+                        "загрузки (displaybootmenu / timeout). Повторите удаление."
+                        % WINRE_BOOT_ENTRY_DESC)
+
+    _winre_progress(progress, "Удаление настроек интеграции…")
+    if manifest is not None or os.path.exists(_winre_manifest_path()):
+        if not _winre_remove_manifest():
+            return fail("WinRE восстановлен, но не удалось удалить файл настроек интеграции: "
+                        + _winre_manifest_path())
+
+    _winre_progress(progress, "Готово")
+    message = "NoVir удалён из WinRE. Штатное восстановление Windows сохранено."
+    if warnings:
+        message += " " + " ".join(warnings)
+    try:
+        logger.log("WinRE_Integration", "success", message)
+    except Exception:
+        pass
+    new_state = None
+    try:
+        new_state = winre_get_status()
+    except Exception:
+        new_state = None
+    return _winre_integration_result(True, message=message, logs=logs, status=new_state)
+
+
+def winre_reboot_to_recovery():
+    """Schedule a one-time boot into Windows RE. Returns (ok, error)."""
+    if _winre_is_running_inside():
+        return False, "Вы уже в WinRE."
+    ok, out, err = _run_console([_winre_tool("reagentc.exe"), "/boottore"], timeout=60)
+    if ok:
+        return True, ""
+    return False, _combine_console_output(out, err) or "reagentc /boottore завершился с ошибкой."
+
 
 _OFFLINE_REG_STATE = {
     "mounted": False,
@@ -3353,14 +5071,20 @@ def _emergency_read_registry_values(hive, key_path, view_flag):
     return values
 
 
-def _emergency_clear_registry_values(hive, key_path, backup, hive_name, dry_run):
+def _emergency_clear_registry_values(
+    hive, key_path, backup, hive_name, dry_run, failures=None
+):
     total = 0
     processed_keys = set()
     for view_flag in (            getattr(winreg, "KEY_WOW64_64KEY", 0),             getattr(winreg, "KEY_WOW64_32KEY", 0)):
         try:
             key = winreg.OpenKey(
                 hive, key_path, 0, winreg.KEY_READ | view_flag)
-        except OSError:
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            if failures is not None:
+                failures.append(f"{hive_name}\\{key_path} ({view_flag}): {error}")
             continue
         values = []
         index = 0
@@ -3368,14 +5092,17 @@ def _emergency_clear_registry_values(hive, key_path, backup, hive_name, dry_run)
             try:
                 name, value, value_type = winreg.EnumValue(
                     key, index)
-            except OSError:
+            except OSError as error:
+                if getattr(error, "winerror", None) != 259 and failures is not None:
+                    failures.append(f"{hive_name}\\{key_path} enumeration: {error}")
                 break
             index += 1
             values.append((name, value_type))
         try:
             winreg.CloseKey(key)
-        except Exception:
-            pass
+        except OSError as error:
+            if failures is not None:
+                failures.append(f"{hive_name}\\{key_path} close: {error}")
         if not values:
             continue
         view_name = "64" if view_flag ==             getattr(winreg, "KEY_WOW64_64KEY", 0) else "32"
@@ -3395,23 +5122,14 @@ def _emergency_clear_registry_values(hive, key_path, backup, hive_name, dry_run)
             continue
         for name, _value_type in values:
             try:
-                key = winreg.OpenKey(
-                    hive, key_path, 0,
-                    winreg.KEY_SET_VALUE | view_flag,
-                )
-                winreg.DeleteValue(key, name)
-                winreg.CloseKey(key)
+                with winreg.OpenKey(
+                    hive, key_path, 0, winreg.KEY_SET_VALUE | view_flag
+                ) as key:
+                    winreg.DeleteValue(key, name)
                 total += 1
-            except Exception:
-                try:
-                    key = winreg.OpenKey(
-                        hive, key_path, 0,
-                        winreg.KEY_SET_VALUE | view_flag,
-                    )
-                    winreg.CloseKey(key)
-                except Exception:
-                    pass
-                continue
+            except OSError as error:
+                if failures is not None:
+                    failures.append(f"{hive_name}\\{key_path}\\{name}: {error}")
     return total
 
 
@@ -3429,17 +5147,23 @@ def _emergency_set_value(hive, hive_name, key_path, name, value_data,
     if dry_run:
         return True
     try:
-        key = winreg.CreateKeyEx(
-            hive, key_path, 0, winreg.KEY_SET_VALUE |             getattr(winreg, "KEY_WOW64_64KEY", 0))
-        winreg.SetValueEx(key, name, 0, value_type, value_data)
-        winreg.CloseKey(key)
+        with winreg.CreateKeyEx(
+            hive, key_path, 0,
+            winreg.KEY_SET_VALUE | getattr(winreg, "KEY_WOW64_64KEY", 0),
+        ) as key:
+            winreg.SetValueEx(key, name, 0, value_type, value_data)
         return True
-    except Exception:
+    except Exception as primary_error:
         try:
-            reg_set_value(key_path, name, value_data, value_type, hive=hive)
-        except Exception:
-            pass
-    return True
+            return bool(reg_set_value(key_path, name, value_data, value_type, hive=hive))
+        except Exception as fallback_error:
+            logger.log(
+                "Emergency_Recovery",
+                "error",
+                f"Не удалось установить {hive_name}\\{key_path}\\{name}: "
+                f"{primary_error}; fallback: {fallback_error}",
+            )
+            return False
 
 
 def _emergency_query_tasks():
@@ -3512,26 +5236,25 @@ def _emergency_delete_scheduled_tasks(backup_dir, dry_run):
             task_backup_dir,
             re.sub(r"[^A-Za-z0-9_.-]+", "_", full_path.strip("\\")).lower() + ".xml",
         )
-        exported_xml = ""
+        export_succeeded = False
         try:
             result = subprocess.run(
                 ["schtasks", "/query", "/tn", full_path, "/xml"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=45, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            if result.returncode == 0:
-                exported_xml = result.stdout
-                try:
-                    with open(export_path, "w", encoding="utf-8") as xml_file:
-                        xml_file.write(exported_xml)
-                except Exception:
-                    pass
+            if result.returncode == 0 and result.stdout.strip():
+                with open(export_path, "w", encoding="utf-8") as xml_file:
+                    xml_file.write(result.stdout)
+                export_succeeded = True
                 exported.append(full_path)
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError):
+            continue
 
         if dry_run:
             deleted += 1
+            continue
+        if not export_succeeded:
             continue
         try:
             result = subprocess.run(
@@ -3565,11 +5288,14 @@ def Emergency_Recovery():
             backup_dir = _emergency_backup_dir()
         except Exception as error:
             logger.log("Emergency_Recovery", "error", str(error))
+            print(f"{Colors.RED}[!] Очистка отменена: не удалось создать резервную копию: {error}{Colors.RESET}")
+            return False
     else:
         print(f"{Colors.CYAN}[DRY-RUN] Резервная копия не создаётся: изменения не выполняются.{Colors.RESET}")
 
     cleaned_count = 0
     moved_items = []
+    operation_failures = []
     system_root = os.environ.get("SystemRoot") or r"C:\Windows"
 
     clean_keys = [
@@ -3597,7 +5323,8 @@ def Emergency_Recovery():
                         "values": values,
                     })
             cleaned_count += _emergency_clear_registry_values(
-                hive, key_path, backup["registry_run"], hive_name, dry_run)
+                hive, key_path, backup["registry_run"], hive_name, dry_run,
+                operation_failures)
 
     for key_path in (
         r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows",
@@ -3622,14 +5349,16 @@ def Emergency_Recovery():
             winreg.CloseKey(key)
         except OSError:
             continue
-        _emergency_set_value(
-            winreg.HKEY_LOCAL_MACHINE, "HKLM", key_path,
-            "AppInit_DLLs", "", winreg.REG_SZ,
-            backup=None, dry_run=dry_run)
-        _emergency_set_value(
-            winreg.HKEY_LOCAL_MACHINE, "HKLM", key_path,
-            "LoadAppInit_DLLs", 0, winreg.REG_DWORD,
-            backup=None, dry_run=dry_run)
+        for value_name, value_data, value_type in (
+            ("AppInit_DLLs", "", winreg.REG_SZ),
+            ("LoadAppInit_DLLs", 0, winreg.REG_DWORD),
+        ):
+            if not _emergency_set_value(
+                winreg.HKEY_LOCAL_MACHINE, "HKLM", key_path,
+                value_name, value_data, value_type,
+                backup=None, dry_run=dry_run,
+            ):
+                operation_failures.append(f"HKLM\\{key_path}\\{value_name}")
 
     for key_path in (
         r"SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls",
@@ -3646,7 +5375,8 @@ def Emergency_Recovery():
                 "values": probe_values,
             })
         cleaned_count += _emergency_clear_registry_values(
-            winreg.HKEY_LOCAL_MACHINE, key_path, backup["appinit"], "HKLM", dry_run)
+            winreg.HKEY_LOCAL_MACHINE, key_path, backup["appinit"], "HKLM",
+            dry_run, operation_failures)
 
     winlogon_path = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
     try:
@@ -3666,26 +5396,13 @@ def Emergency_Recovery():
     except OSError:
         pass
     userinit = os.path.join(system_root, "system32", "userinit.exe") + ","
-    if not dry_run:
-        _emergency_set_value(
+    for value_name, value_data in (("Shell", "explorer.exe"), ("Userinit", userinit)):
+        if not _emergency_set_value(
             winreg.HKEY_LOCAL_MACHINE, "HKLM", winlogon_path,
-            "Shell", "explorer.exe", winreg.REG_SZ,
-            backup=None, dry_run=True,  # already backed up above
-        )
-        _emergency_set_value(
-            winreg.HKEY_LOCAL_MACHINE, "HKLM", winlogon_path,
-            "Userinit", userinit, winreg.REG_SZ,
-            backup=None, dry_run=True,
-        )
-    else:
-        _emergency_set_value(
-            winreg.HKEY_LOCAL_MACHINE, "HKLM", winlogon_path,
-            "Shell", "explorer.exe", winreg.REG_SZ,
-            backup=None, dry_run=True)
-        _emergency_set_value(
-            winreg.HKEY_LOCAL_MACHINE, "HKLM", winlogon_path,
-            "Userinit", userinit, winreg.REG_SZ,
-            backup=None, dry_run=True)
+            value_name, value_data, winreg.REG_SZ,
+            backup=None, dry_run=dry_run,
+        ):
+            operation_failures.append(f"HKLM\\{winlogon_path}\\{value_name}")
 
     startup_roots = [
         (os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup"), "user"),
@@ -3711,18 +5428,28 @@ def Emergency_Recovery():
                         moved_items.append((entry.name, entry.path, target))
                     else:
                         print(f"{Colors.CYAN}[DRY-RUN] Будет перемещён файл: {entry.path}{Colors.RESET}")
-                except Exception:
+                except OSError as error:
+                    operation_failures.append(f"элемент автозагрузки {entry.path}: {error}")
                     continue
-        except Exception:
+        except OSError as error:
+            operation_failures.append(f"папка автозагрузки {root}: {error}")
             continue
 
     print(f"{Colors.YELLOW}[!] Поиск и удаление сторонних задач планировщика...{Colors.RESET}")
     if backup_dir:
-        tasks_deleted, task_list, exported_names = _emergency_delete_scheduled_tasks(
-            backup_dir, dry_run)
+        try:
+            tasks_deleted, task_list, exported_names = _emergency_delete_scheduled_tasks(
+                backup_dir, dry_run)
+        except (OSError, subprocess.SubprocessError) as error:
+            tasks_deleted, task_list, exported_names = 0, [], []
+            operation_failures.append(f"задачи планировщика: {error}")
     else:
         tasks_deleted, task_list, exported_names = 0, [], []
-    backup["scheduled_tasks"] = task_list
+    backup["scheduled_tasks"] = exported_names
+    if not dry_run and tasks_deleted < len(task_list):
+        operation_failures.append(
+            f"задачи планировщика: удалено {tasks_deleted} из {len(task_list)}"
+        )
     cleaned_count += len(task_list) if dry_run else tasks_deleted
 
     print(f"{Colors.YELLOW}[!] Восстановление иконок рабочего стола и кэша...{Colors.RESET}")
@@ -3794,14 +5521,19 @@ def Emergency_Recovery():
         try:
             with open(os.path.join(backup_dir, "backup.json"), "w", encoding="utf-8") as json_file:
                 json.dump(backup, json_file, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
+        except OSError as error:
+            operation_failures.append(f"backup.json: {error}")
 
-    logger.log(
-        "Emergency_Recovery", "success",
-        "Агрессивная очистка автозагрузки и восстановление иконок выполнены",
-    )
-    print(f"{Colors.GREEN}[+] Экстремальное восстановление завершено.{Colors.RESET}")
+    if operation_failures:
+        failure_summary = "; ".join(operation_failures)
+        logger.log("Emergency_Recovery", "warning", failure_summary)
+        print(f"{Colors.YELLOW}[!] Завершено с ошибками: {failure_summary}{Colors.RESET}")
+    else:
+        logger.log(
+            "Emergency_Recovery", "success",
+            "Агрессивная очистка автозагрузки и восстановление иконок выполнены",
+        )
+        print(f"{Colors.GREEN}[+] Экстремальное восстановление завершено.{Colors.RESET}")
     if backup_dir:
         print(f"{Colors.CYAN}[+] Резервная копия: {backup_dir}{Colors.RESET}")
     print(f"{Colors.GREEN}[+] Очищено записей автозагрузки: {cleaned_count}{Colors.RESET}")
@@ -3810,7 +5542,7 @@ def Emergency_Recovery():
     if task_list:
         print(f"{Colors.GREEN}[+] Удалено задач планировщика: {tasks_deleted}{Colors.RESET}")
     print(f"{Colors.CYAN}[i] Восстановленные темы, размеры иконок и кэш иконок.{Colors.RESET}")
-    return True
+    return not operation_failures
 
 def Disable_Test_Mode():
     """Отключение тестового режима Windows"""
@@ -8028,72 +9760,95 @@ def AutoPlay_Disable():
         return False
 
 def Boot_Sector_Check():
-    """Проверка загрузочного сектора на наличие руткитов"""
+    """Report that boot-sector scanning is unavailable; enumerate firmware entries only."""
     print_hacker_message("Проверяю загрузочный сектор на руткиты и буткиты!")
     
     if DRY_RUN:
-        print(f"{Colors.CYAN}[DRY-RUN] Будет проверен загрузочный сектор{Colors.RESET}")
-        logger.log("Boot_Sector_Check", "success", "Загрузочный сектор будет проверен")
-        print(f"{Colors.GREEN}[+] Загрузочный сектор будет проверен{Colors.RESET}")
+        print(f"{Colors.CYAN}[DRY-RUN] Проверка загрузочного сектора не выполнялась.{Colors.RESET}")
+        logger.log("Boot_Sector_Check", "info", "Сканирование загрузочного сектора не поддерживается")
+        print(f"{Colors.YELLOW}[i] Сканирование загрузочного сектора не поддерживается этой функцией.{Colors.RESET}")
         return True
     
     try:
-        result = subprocess.run(["bcdedit", "/enum", "firmware"], capture_output=True, text=True)
-        
-        suspicious_found = False
-        if "unknown" in result.stdout.lower() or "malware" in result.stdout.lower():
-            suspicious_found = True
-            print(f"{Colors.YELLOW}[!] Найдены подозрительные записи в загрузчике!{Colors.RESET}")
-        
-        diskpart_cmd = "list disk"
-        result = subprocess.run(["diskpart", "/s", "-"], input=diskpart_cmd, capture_output=True, text=True)
-        
-        logger.log("Boot_Sector_Check", "success", f"Проверка завершена, подозрительно: {suspicious_found}")
-        
-        if not suspicious_found:
-            print(f"{Colors.GREEN}[+] Загрузочный сектор чист (руткитов не обнаружено){Colors.RESET}")
-        else:
-            print(f"{Colors.RED}[!] Требуется проверка MBR антивирусом!{Colors.RESET}")
-        
-        return True
+        result = subprocess.run(
+            ["bcdedit", "/enum", "firmware"],
+            capture_output=True,
+            text=True,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.returncode != 0:
+            details = (result.stderr or result.stdout or "").strip()
+            message = details or f"bcdedit завершился с кодом {result.returncode}"
+            logger.log("Boot_Sector_Check", "error", message)
+            print(f"{Colors.RED}[!] Не удалось перечислить записи прошивки: {message}{Colors.RESET}")
+            return False
+
+        logger.log(
+            "Boot_Sector_Check",
+            "warning",
+            "Записи прошивки перечислены; загрузочные сектора и руткиты не сканировались",
+        )
+        print(
+            f"{Colors.YELLOW}[i] Записи прошивки перечислены, но загрузочный сектор "
+            f"и наличие руткитов не проверялись. Результат неопределённый.{Colors.RESET}"
+        )
+        return False
     except Exception as e:
         logger.log("Boot_Sector_Check", "error", str(e))
         print(f"{Colors.RED}[!] Ошибка: {e}{Colors.RESET}")
         return False
 
 def Chrome_Extensions_Clean():
-    """Проверка и очистка подозрительных расширений Chrome"""
-    print_hacker_message("Проверяю расширения Chrome на наличие вирусных аддонов!")
+    """List Chrome extension IDs without claiming to determine whether they are malicious."""
+    print_hacker_message("Проверяю папки расширений Chrome!")
     
     if DRY_RUN:
-        print(f"{Colors.CYAN}[DRY-RUN] Будут проверены расширения Chrome{Colors.RESET}")
-        logger.log("Chrome_Extensions_Clean", "success", "Расширения Chrome будут проверены")
-        print(f"{Colors.GREEN}[+] Расширения Chrome будут проверены{Colors.RESET}")
+        print(f"{Colors.CYAN}[DRY-RUN] Папки расширений Chrome не проверялись.{Colors.RESET}")
+        logger.log("Chrome_Extensions_Clean", "info", "Инвентаризация расширений не выполнялась")
         return True
     
     try:
-        # Путь к расширениям Chrome
-        chrome_ext_paths = [
-            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\User Data\Default\Extensions"),
-            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\User Data\Profile 1\Extensions"),
-        ]
-        
-        suspicious_count = 0
-        for ext_path in chrome_ext_paths:
-            if os.path.exists(ext_path):
-                for entry in os.scandir(ext_path):
-                    ext_id = entry.name
-                    if len(ext_id) == 32 and all(c in 'abcdefghijklmnopqrstuvwxyz' for c in ext_id[:5]):
-                        print(f"{Colors.YELLOW}[!] Подозрительное расширение: {ext_id}{Colors.RESET}")
-                        suspicious_count += 1
-        
-        logger.log("Chrome_Extensions_Clean", "success", f"Найдено подозрительных: {suspicious_count}")
-        
-        if suspicious_count == 0:
-            print(f"{Colors.GREEN}[+] Подозрительных расширений Chrome не найдено{Colors.RESET}")
-        else:
-            print(f"{Colors.YELLOW}[!] Найдено {suspicious_count} подозрительных расширений! Проверьте вручную.{Colors.RESET}")
-        
+        user_data = os.path.join(
+            os.environ.get("LOCALAPPDATA", ""),
+            "Google", "Chrome", "User Data",
+        )
+        if not os.path.isdir(user_data):
+            logger.log("Chrome_Extensions_Clean", "warning", "Папка профилей Chrome не найдена")
+            print(f"{Colors.YELLOW}[i] Папка профилей Chrome не найдена; проверка не выполнена.{Colors.RESET}")
+            return False
+
+        extension_ids = []
+        profile_count = 0
+        for profile in os.scandir(user_data):
+            if not profile.is_dir() or (
+                profile.name != "Default" and not profile.name.startswith("Profile ")
+            ):
+                continue
+            extensions_path = os.path.join(profile.path, "Extensions")
+            if not os.path.isdir(extensions_path):
+                continue
+            profile_count += 1
+            for entry in os.scandir(extensions_path):
+                if entry.is_dir() and re.fullmatch(r"[a-p]{32}", entry.name):
+                    extension_ids.append(entry.name)
+
+        if profile_count == 0:
+            logger.log("Chrome_Extensions_Clean", "warning", "Папки расширений Chrome не найдены")
+            print(f"{Colors.YELLOW}[i] Папки расширений Chrome не найдены; проверка не выполнена.{Colors.RESET}")
+            return False
+
+        logger.log(
+            "Chrome_Extensions_Clean",
+            "warning",
+            f"Перечислено расширений: {len(extension_ids)}; вредоносность не проверялась",
+        )
+        print(
+            f"{Colors.YELLOW}[i] Найдено папок расширений: {len(extension_ids)}. "
+            f"Вредоносность по ID не определяется; выполнена только инвентаризация.{Colors.RESET}"
+        )
+        for extension_id in extension_ids:
+            print(f"  {extension_id}")
         return True
     except Exception as e:
         logger.log("Chrome_Extensions_Clean", "error", str(e))
@@ -8101,50 +9856,84 @@ def Chrome_Extensions_Clean():
         return False
 
 def Startup_Registry_Scan():
-    """Сканирование автозагрузки в реестре на наличие вирусов"""
+    """Apply simple startup-path heuristics to current-user registry entries."""
     print_hacker_message("Сканирую автозагрузку реестра на вирусы!")
     
     if DRY_RUN:
-        print(f"{Colors.CYAN}[DRY-RUN] Будет проверена автозагрузка реестра{Colors.RESET}")
-        logger.log("Startup_Registry_Scan", "success", "Автозагрузка будет проверена")
-        print(f"{Colors.GREEN}[+] Автозагрузка будет проверена{Colors.RESET}")
+        print(f"{Colors.CYAN}[DRY-RUN] Автозагрузка реестра не проверялась.{Colors.RESET}")
+        logger.log("Startup_Registry_Scan", "info", "Сканирование не выполнялось")
         return True
     
     try:
-        # Ключи автозагрузки
         startup_keys = [
             r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
             r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
             r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
         ]
-        
         suspicious_entries = []
-        
+        scan_failures = []
+        scanned_keys = 0
+
         for key_path in startup_keys:
             try:
                 key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ)
-                i = 0
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                scan_failures.append(f"{key_path}: {error}")
+                continue
+
+            scanned_keys += 1
+            try:
+                index = 0
                 while True:
                     try:
-                        name, value, _ = winreg.EnumValue(key, i)
-                        value_lower = str(value).lower()
-                        if any(x in value_lower for x in ['temp', 'appdata', 'random', 'svch0st', 'csrss.exe']):
-                            if 'system32' not in value_lower and 'syswow64' not in value_lower:
-                                suspicious_entries.append((key_path, name, value))
-                                print(f"{Colors.YELLOW}[!] Подозрительная автозагрузка: {name} = {value}{Colors.RESET}")
-                        i += 1
-                    except OSError:
+                        name, value, _value_type = winreg.EnumValue(key, index)
+                    except OSError as error:
+                        if getattr(error, "winerror", None) != 259:
+                            scan_failures.append(f"{key_path} enumeration: {error}")
                         break
-                winreg.CloseKey(key)
-            except Exception as _e:
-                pass
-        
-        logger.log("Startup_Registry_Scan", "success", f"Найдено подозрительных: {len(suspicious_entries)}")
-        
-        if len(suspicious_entries) == 0:
-            print(f"{Colors.GREEN}[+] Автозагрузка чиста!{Colors.RESET}")
+
+                    value_lower = str(value).lower()
+                    if any(marker in value_lower for marker in (
+                        "\\temp\\", "\\appdata\\", "svch0st", "csrss.exe"
+                    )):
+                        suspicious_entries.append((key_path, name, value))
+                    index += 1
+            finally:
+                try:
+                    winreg.CloseKey(key)
+                except OSError as error:
+                    scan_failures.append(f"{key_path} close: {error}")
+
+        if scan_failures:
+            details = "; ".join(scan_failures)
+            logger.log("Startup_Registry_Scan", "warning", f"Проверка неполная: {details}")
+            print(f"{Colors.YELLOW}[!] Проверка автозагрузки неполная: {details}{Colors.RESET}")
+            return False
+        if scanned_keys == 0:
+            logger.log("Startup_Registry_Scan", "warning", "Не удалось проверить ключи автозагрузки")
+            print(f"{Colors.YELLOW}[i] Ключи автозагрузки не удалось проверить; результат неопределённый.{Colors.RESET}")
+            return False
+
+        logger.log(
+            "Startup_Registry_Scan",
+            "warning",
+            f"Проверено ключей: {scanned_keys}; эвристические совпадения: {len(suspicious_entries)}; "
+            "это не подтверждает наличие или отсутствие вредоносного ПО",
+        )
+        if suspicious_entries:
+            for key_path, name, value in suspicious_entries:
+                print(
+                    f"{Colors.YELLOW}[i] Необычный путь автозагрузки "
+                    f"(требует ручной проверки): {name} = {value}{Colors.RESET}"
+                )
         else:
-            print(f"{Colors.YELLOW}[!] Найдено {len(suspicious_entries)} подозрительных записей в автозагрузке!{Colors.RESET}")
+            print(
+                f"{Colors.YELLOW}[i] Простые эвристики не нашли необычных путей. "
+                f"Проверены только доступные ключи текущего пользователя; "
+                f"это не доказывает отсутствие вредоносного ПО.{Colors.RESET}"
+            )
         
         return True
     except Exception as e:
@@ -8153,25 +9942,40 @@ def Startup_Registry_Scan():
         return False
 
 def Event_Viewer_Clean():
-    """Очистка журналов событий Windows от ошибок вируса"""
-    print_hacker_message("Очищаю журналы событий от следов вируса!")
+    """Clear selected Windows event logs and report any channels that failed."""
+    print_hacker_message("Очищаю выбранные журналы событий Windows!")
     
     if DRY_RUN:
-        print(f"{Colors.CYAN}[DRY-RUN] Будут очищены журналы событий{Colors.RESET}")
-        logger.log("Event_Viewer_Clean", "success", "Журналы будут очищены")
-        print(f"{Colors.GREEN}[+] Журналы событий будут очищены{Colors.RESET}")
+        print(f"{Colors.CYAN}[DRY-RUN] Журналы событий не очищались.{Colors.RESET}")
+        logger.log("Event_Viewer_Clean", "info", "Очистка журналов не выполнялась")
         return True
     
     try:
-        # Очищаем основные журналы
         logs_to_clear = ["Application", "Security", "Setup", "System", "ForwardedEvents"]
-        
+        failures = []
         for log_name in logs_to_clear:
             try:
-                subprocess.run(["wevtutil", "cl", log_name], capture_output=True)
-            except Exception as _e:
-                pass
-        
+                result = subprocess.run(
+                    ["wevtutil", "cl", log_name],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if result.returncode != 0:
+                    details = (result.stderr or result.stdout or "").strip()
+                    failures.append(
+                        f"{log_name}: {details or f'код {result.returncode}'}"
+                    )
+            except OSError as error:
+                failures.append(f"{log_name}: {error}")
+
+        if failures:
+            details = "; ".join(failures)
+            logger.log("Event_Viewer_Clean", "warning", f"Частичная очистка: {details}")
+            print(f"{Colors.YELLOW}[!] Не удалось очистить часть журналов: {details}{Colors.RESET}")
+            return False
+
         logger.log("Event_Viewer_Clean", "success", "Журналы событий очищены")
         print(f"{Colors.GREEN}[+] Журналы событий очищены{Colors.RESET}")
         return True
@@ -8371,7 +10175,7 @@ def Create_Full_Backup():
     return all_success
 
 def Restore_From_Backup():
-    """Откат всех изменений из бэкапа"""
+    """Restore saved registry, hosts, and firewall artifacts."""
     print(f"\n{Colors.CYAN}{'='*70}{Colors.RESET}")
     print(f"{Colors.CYAN}ОТКАТ ИЗМЕНЕНИЙ ИЗ БЭКАПА{Colors.RESET}")
     print(f"{Colors.CYAN}{'='*70}{Colors.RESET}\n")
@@ -8385,6 +10189,10 @@ def Restore_From_Backup():
         return True
     
     try:
+        restored = []
+        missing_backups = []
+        restore_errors = []
+
         # Находим последний бэкап реестра
         backup_files = [
             e.name for e in os.scandir(BACKUP_DIR)
@@ -8420,8 +10228,10 @@ def Restore_From_Backup():
                 f"{Colors.GREEN}[+] Реестр восстановлен из снимка "
                 f"{latest_timestamp} ({len(latest_registry_files)} файлов){Colors.RESET}"
             )
+            restored.append("Реестр")
         else:
             print(f"{Colors.YELLOW}[!] Бэкап реестра не найден{Colors.RESET}")
+            missing_backups.append("реестр")
         
         # Находим последний бэкап hosts
         hosts_backups = [
@@ -8439,8 +10249,10 @@ def Restore_From_Backup():
                 raise OSError("Бэкап hosts изменился перед восстановлением")
             shutil.copy2(hosts_path, hosts_dest)
             print(f"{Colors.GREEN}[+] Hosts восстановлен из: {latest_hosts}{Colors.RESET}")
+            restored.append("hosts")
         else:
             print(f"{Colors.YELLOW}[!] Бэкап hosts не найден{Colors.RESET}")
+            missing_backups.append("hosts")
         
         # Находим последний бэкап брандмауэра
         firewall_backups = [
@@ -8459,14 +10271,41 @@ def Restore_From_Backup():
             
             if result.returncode == 0:
                 print(f"{Colors.GREEN}[+] Брандмауэр восстановлен из: {latest_firewall}{Colors.RESET}")
+                restored.append("брандмауэр")
             else:
-                print(f"{Colors.RED}[!] Ошибка восстановления брандмауэра{Colors.RESET}")
+                error = result.stderr or result.stdout or f"код {result.returncode}"
+                if isinstance(error, bytes):
+                    error = error.decode(errors="replace")
+                restore_errors.append(f"брандмауэр: {error}")
+                print(f"{Colors.RED}[!] Ошибка восстановления брандмауэра: {error}{Colors.RESET}")
         else:
             print(f"{Colors.YELLOW}[!] Бэкап брандмауэра не найден{Colors.RESET}")
-        
-        logger.log("Restore_From_Backup", "success", "Откат выполнен")
-        print(f"\n{Colors.GREEN}[+] Откат изменений завершен!{Colors.RESET}")
-        print(f"{Colors.YELLOW}[!] Рекомендуется перезагрузить систему.{Colors.RESET}")
+            missing_backups.append("брандмауэр")
+
+        if missing_backups or restore_errors or not restored:
+            details = []
+            if restored:
+                details.append("восстановлено: " + ", ".join(restored))
+            if missing_backups:
+                details.append("бэкапы не найдены: " + ", ".join(missing_backups))
+            if restore_errors:
+                details.append("ошибки: " + "; ".join(restore_errors))
+            message = "; ".join(details) or "ни один компонент не восстановлен"
+            logger.log("Restore_From_Backup", "warning", message)
+            print(f"\n{Colors.YELLOW}[!] Откат выполнен не полностью: {message}{Colors.RESET}")
+            return False
+
+        logger.log(
+            "Restore_From_Backup",
+            "success",
+            "Сохранённые файлы реестра, hosts и брандмауэра восстановлены; "
+            "точка восстановления Windows не запускалась",
+        )
+        print(f"\n{Colors.GREEN}[+] Сохранённые резервные файлы восстановлены.{Colors.RESET}")
+        print(
+            f"{Colors.YELLOW}[!] Точку восстановления Windows нужно запускать отдельно "
+            "через «Восстановление системы».{Colors.RESET}"
+        )
         return True
     except Exception as e:
         logger.log("Restore_From_Backup", "error", str(e))
@@ -9493,9 +11332,9 @@ def get_repair_function_catalog():
             ("Defender Enable", "Включает Microsoft Defender", Windows_Defender_Enable),
             ("System Restore", "Включает восстановление системы", System_Restore_Enable),
             ("AutoPlay Disable", "Отключает AutoPlay", AutoPlay_Disable),
-            ("Boot Sector Check", "Проверяет загрузочные записи", Boot_Sector_Check),
-            ("Chrome Extensions", "Проверяет расширения Chrome", Chrome_Extensions_Clean),
-            ("Startup Registry Scan", "Сканирует ключи автозагрузки", Startup_Registry_Scan),
+            ("Boot Sector Check", "Перечисляет записи прошивки; загрузочный сектор не сканируется.", Boot_Sector_Check),
+            ("Chrome Extensions", "Перечисляет ID расширений; вредоносность не оценивается.", Chrome_Extensions_Clean),
+            ("Startup Registry Scan", "Проверяет простыми эвристиками только автозагрузку текущего пользователя.", Startup_Registry_Scan),
             ("Event Viewer Clean", "Очищает журналы событий Windows", Event_Viewer_Clean),
         ],
         "Безопасность": [
@@ -12171,370 +14010,245 @@ if GUI_MODE:
             except Exception:
                 return None
 
-    _NOVIR_SNOWMAN_ART = [
-        " " * 32 + '██████████████',
-        '                                █████      █████',
-        '                                ███ █ █      ███',
-        '                                 ████ ██    ███',
-        '                                 ███   █████████',
-        '                             ██████         ███████',
-        '              ██            ██████ ██████████ █████          ██ ██',
-        '          ███████           ████████ ██████████████         █████ █',
-        '          █████████          █████████████████████         ████████',
-        '          ██████ ███          ██ ██ ██ ███ █    █        █████████',
-        '            █████████         ████████ █   ███  █      ███ ███████',
-        '                ███ ███      █████████     █ ████    █████████',
-        '                  ██████████ █████████████████████████████',
-        '                   ██████████████   █████████  █████ ████',
-        '                       ████   ███               ███████',
-        '                         ████ ███  █████ ████     ███',
-        '                          █████  ███████ ██████  █ ███',
-        '                          ██████████  █████ ██████████',
-        '                          ██  ████    █████   █████ ██',
-        '                          ██          █████         ██',
-        '                          ██          █████        ███',
-        '                          ███      █ █████ ████████████',
-        '                        █   █████████████           █████',
-        '                      ██     █████████████████████    ████',
-        '                      █                  ███████████    ███',
-        '                     █                           ████    ██',
-        '                    █                               █     ██',
-        '                   ██                                     ██',
-        '                   ██                                      ██',
-        '                   ██                                      ██',
-        '                    ██ ██                                 ██',
-        '                    ██  █  █                             ███',
-        '                     ██                                 ███',
-        '                      ████                            ████',
-        '                      ███████                      ██████',
-        '                         █████████████      ██████████',
-        '                             ██████████████████████',
-        '                                     ███████',
-    ]
+    class GarlandBar(QWidget):
+        """Compact New Year garland strip with sagging wire and soft hanging bulbs."""
 
-    _NOVIR_SNOWMAN_EMOTIONS = {
-        "idle", "happy", "sad", "thinking", "alert",
-        "sleep", "love", "wink", "angry",
-    }
-
-    def _novir_snowman_rows(emotion="idle", blink=False):
-        rows = [list(line.ljust(80)) for line in _NOVIR_SNOWMAN_ART]
-        if emotion not in _NOVIR_SNOWMAN_EMOTIONS:
-            emotion = "idle"
-
-        def put(row, col, char=" "):
-            if 0 <= row < len(rows) and 0 <= col < 80:
-                rows[row][col] = char
-
-        def rect(row0, row1, col0, col1, char=" "):
-            for row in range(row0, row1 + 1):
-                for col in range(col0, col1 + 1):
-                    put(row, col, char)
-
-        # Clean white face plate; the original art has noisy gaps there.
-        rect(8, 11, 33, 47, "█")
-
-        if blink and emotion in ("idle", "happy", "love"):
-            rect(9, 9, 35, 37, " ")
-            rect(9, 9, 43, 45, " ")
-        elif emotion in ("idle", "happy", "sad", "love"):
-            rect(9, 10, 36, 37, " ")
-            rect(9, 10, 43, 44, " ")
-        elif emotion == "thinking":
-            rect(9, 10, 36, 37, " ")
-            rect(9, 10, 43, 44, " ")
-            put(10, 44, "█")
-        elif emotion == "alert":
-            rect(9, 11, 35, 37, " ")
-            rect(9, 11, 43, 45, " ")
-        elif emotion == "sleep":
-            rect(9, 9, 35, 37, " ")
-            rect(9, 9, 43, 45, " ")
-        elif emotion == "wink":
-            rect(9, 10, 36, 37, " ")
-            rect(9, 9, 43, 45, " ")
-        elif emotion == "angry":
-            rect(8, 8, 35, 37, " ")
-            rect(8, 8, 43, 45, " ")
-            rect(9, 10, 36, 37, " ")
-            rect(9, 10, 43, 44, " ")
-
-        if emotion in ("idle", "sleep"):
-            rect(11, 11, 39, 42, " ")
-        elif emotion in ("happy", "love", "wink"):
-            rect(11, 11, 39, 42, " ")
-            put(10, 38, " ")
-            put(10, 43, " ")
-        elif emotion == "sad":
-            rect(10, 10, 39, 42, " ")
-            put(11, 38, " ")
-            put(11, 43, " ")
-        elif emotion == "thinking":
-            for col in (38, 40, 42):
-                put(11, col, " ")
-        elif emotion == "alert":
-            rect(11, 11, 39, 40, " ")
-        elif emotion == "angry":
-            rect(10, 10, 39, 42, " ")
-            put(11, 38, " ")
-            put(11, 43, " ")
-
-        return ["".join(row) for row in rows]
-
-    class SnowmanView(QWidget):
-        """Pixel-art snowman drawn as filled cells, independent of font glyphs."""
+        _COLORS = (
+            (255, 209, 102),  # warm gold
+            (255, 107, 107),  # soft crimson
+            (125, 211, 252),  # icy blue
+            (96, 242, 176),   # pine mint
+        )
 
         def __init__(self, parent=None):
             super().__init__(parent)
-            self.emotion = "idle"
-            self._blink = False
-            self.setMinimumSize(160, 140)
+            import math as _math
             from PySide6.QtCore import QTimer
-            self._blink_timer = QTimer(self)
-            self._blink_timer.setInterval(4800)
-            self._blink_timer.timeout.connect(self._blink_once)
-            self._blink_timer.start()
+            self._math = _math
+            self._phase = 0.0
+            self.setFixedHeight(20)
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self.setAttribute(Qt.WA_NoSystemBackground, True)
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
+            self.setFocusPolicy(Qt.NoFocus)
+            self.setStyleSheet("background: transparent; border: none;")
+            self._timer = QTimer(self)
+            self._timer.setInterval(50)
+            self._timer.timeout.connect(self._tick)
+            self._timer.start()
 
-        def set_emotion(self, emotion):
-            self.emotion = emotion if emotion in _NOVIR_SNOWMAN_EMOTIONS else "idle"
-            if self.emotion not in ("idle", "happy", "love"):
-                self._blink = False
-            self.update()
-
-        def _blink_once(self):
-            if self.emotion not in ("idle", "happy", "love"):
-                return
-            self._blink = True
-            self.update()
-            from PySide6.QtCore import QTimer
-            QTimer.singleShot(150, self._end_blink)
-
-        def _end_blink(self):
-            self._blink = False
+        def _tick(self):
+            self._phase += 0.055
             self.update()
 
         def paintEvent(self, event):
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.Antialiasing, False)
-            rows = _novir_snowman_rows(self.emotion, self._blink)
-            cell = max(1, min(self.width() // 80, self.height() // 76))
-            cell_w, cell_h = cell, cell * 2
-            x0 = (self.width() - cell_w * 80) // 2
-            y0 = (self.height() - cell_h * len(rows)) // 2
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#f2f2f2"))
-            for row_index, line in enumerate(rows):
-                for col_index, char in enumerate(line):
-                    if char == "█":
-                        painter.drawRect(
-                            x0 + col_index * cell_w,
-                            y0 + row_index * cell_h,
-                            cell_w,
-                            cell_h,
-                        )
-            painter.end()
+            from PySide6.QtCore import QPointF, QRectF
+            from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRadialGradient
+            w = float(self.width())
+            h = float(self.height())
+            if w <= 0 or h <= 0:
+                return
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing, True)
 
-    class SnowmanCompanion(QWidget):
-        """Transparent in-app snowman: no window, no buttons, draggable, pettable."""
+            # Gently sagging wire across the strip
+            span = 110.0
+            n_spans = max(2, int(round(w / span)))
+            span_w = w / n_spans
+            wire_top = 1.5
+            wire_sag = 6.5
+            path = QPainterPath(QPointF(0.0, wire_top))
+            for s in range(n_spans):
+                x0 = s * span_w
+                xm = x0 + span_w * 0.5
+                x1 = x0 + span_w
+                path.quadTo(QPointF(xm, wire_top + wire_sag), QPointF(x1, wire_top))
+            p.setPen(QPen(QColor(180, 190, 200, 58), 1.1))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
 
-        closed = Signal()
-        moved = Signal(int, int)
+            # Compute bulb positions along the wire curve
+            spacing = 38.0
+            count = max(2, int(w // spacing))
+            step = w / float(count)
+            p.setPen(Qt.NoPen)
 
-        TIPS = [
-            "Перед лечением создай точку восстановления — потом сможешь откатить.",
-            "Автозагрузку проверяй по каждой записи: имя, путь и подпись.",
-            "Если Windows не грузится, запусти NoVir из WinRE и включи офлайн-режим.",
-            "Карантин сохраняет файл: ложное срабатывание можно вернуть.",
-            "BCD пересобирается кнопкой «ВОСТАНОВИТЬ ЗАГРУЗКУ».",
-            "Проверь hosts, DNS и прокси — вирусы часто прячутся там.",
-            "Не удаляй всё подряд: сначала посмотри, что именно найдено.",
-            "После исправлений перезагрузись и запусти диагностику ещё раз.",
-            "Сомневаешься в записи автозагрузки — закрепи её и наблюдай.",
-            "Перед правкой реестра NoVir делает точку отката.",
-        ]
+            for i in range(count):
+                cx = step * (i + 0.5)
+                # Find wire y at cx using the quadratic bezier formula
+                local = (cx / span_w) % 1.0
+                wy = (1.0 - local) * (1.0 - local) * wire_top \
+                    + 2.0 * (1.0 - local) * local * (wire_top + wire_sag) \
+                    + local * local * wire_top
+                by = wy + 4.8
+
+                r, g, b = self._COLORS[i % len(self._COLORS)]
+                tw = 0.5 + 0.5 * self._math.sin(self._phase + i * 0.85)
+                glow_r = 7.0 + 2.2 * tw
+                alpha_glow = int(42 + 68 * tw)
+
+                # Soft unclipped halo
+                grad = QRadialGradient(QPointF(cx, by), glow_r)
+                grad.setColorAt(0.0, QColor(r, g, b, alpha_glow))
+                grad.setColorAt(0.5, QColor(r, g, b, int(alpha_glow * 0.35)))
+                grad.setColorAt(1.0, QColor(r, g, b, 0))
+                p.setBrush(grad)
+                p.drawEllipse(QRectF(cx - glow_r, by - glow_r, glow_r * 2.0, glow_r * 2.0))
+
+                # Socket cap
+                p.setBrush(QColor(46, 52, 60, 230))
+                p.drawRoundedRect(QRectF(cx - 1.7, wy + 0.2, 3.4, 2.2), 0.7, 0.7)
+
+                # Glass bulb
+                bulb_alpha = int(175 + 80 * tw)
+                p.setBrush(QColor(r, g, b, bulb_alpha))
+                p.drawEllipse(QRectF(cx - 2.3, by - 2.8, 4.6, 5.6))
+
+                # Tiny specular highlight
+                p.setBrush(QColor(255, 255, 255, int(130 + 115 * tw)))
+                p.drawEllipse(QRectF(cx - 1.0, by - 1.7, 1.8, 2.0))
+
+            p.end()
+
+    class SnowOverlay(QWidget):
+        """New Year snow: soft blurred white dots falling over the window."""
+
+        _RADII = (0.9, 1.3, 1.8, 2.4, 3.0)
 
         def __init__(self, parent=None):
             super().__init__(parent)
             from PySide6.QtCore import QTimer
-            self.speech = None
-            self.view = None
-            self._drag_label = None
-            self._silent_close = False
-            self._drag_pos = None
-            self._dragged = False
-            self._last_tip = -1
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self.setAttribute(Qt.WA_NoSystemBackground, True)
             self.setAttribute(Qt.WA_TranslucentBackground, True)
             self.setAttribute(Qt.WA_StyledBackground, False)
-            self.setFixedSize(210, 285)
-            outer = QVBoxLayout(self)
-            outer.setContentsMargins(0, 0, 0, 0)
-            outer.setSpacing(2)
+            self.setFocusPolicy(Qt.NoFocus)
+            self.setStyleSheet("background: transparent; border: none;")
+            import random as _random
+            self._rng = _random.Random(2026)
+            self._sprites = {}
+            self._flakes = []
+            self._elapsed = 0.0
+            self._last_tick = None
+            self._timer = QTimer(self)
+            self._timer.setInterval(33)
+            self._timer.timeout.connect(self._tick)
+            if parent is not None:
+                parent.installEventFilter(self)
+                self.setGeometry(parent.rect())
+            self._init_flakes()
+            self._timer.start()
 
-            self.speech = QLabel("Привет! Я слежу за порядком.")
-            self.speech.setWordWrap(True)
-            self.speech.setFixedWidth(150)
-            self.speech.setFixedHeight(50)
-            self.speech.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-            self.speech.setStyleSheet(
-                "QLabel { color: #dddddd; background: rgba(18, 18, 18, 210);"
-                " border: 1px solid #444; border-radius: 8px; padding: 4px 6px;"
-                " font-size: 9px; }")
-            self.speech.installEventFilter(self)
-            outer.addWidget(self.speech, 0, Qt.AlignLeft)
+        def _desired_count(self):
+            w = max(1, self.width())
+            h = max(1, self.height())
+            return int(max(14, min(34, (w * h) // 28000)))
 
-            self.view = SnowmanView(self)
-            self.view.installEventFilter(self)
-            outer.addWidget(self.view, 1, Qt.AlignRight)
+        def _init_flakes(self):
+            w = float(max(1, self.width()))
+            h = float(max(1, self.height()))
+            rng = self._rng
+            flakes = []
+            for _ in range(self._desired_count()):
+                flakes.append({
+                    "y": rng.uniform(-h, h),
+                    "speed": rng.uniform(10.0, 34.0),
+                    "base_x": rng.uniform(0.0, w),
+                    "wind": rng.uniform(-3.0, 5.0),
+                    "sway": rng.uniform(4.0, 14.0),
+                    "freq": rng.uniform(0.35, 1.15),
+                    "phase": rng.uniform(0.0, 6.28318),
+                    "radius": rng.choice(self._RADII),
+                    "alpha": rng.uniform(0.16, 0.46),
+                    "x": 0.0,
+                })
+            for f in flakes:
+                f["x"] = f["base_x"]
+            self._flakes = flakes
 
-            self._revert_timer = QTimer(self)
-            self._revert_timer.setSingleShot(True)
-            self._revert_timer.timeout.connect(self._revert_to_idle)
+        def _sprite_for(self, radius):
+            key = round(float(radius), 2)
+            pixmap = self._sprites.get(key)
+            if pixmap is None:
+                from PySide6.QtCore import Qt as _Qt
+                from PySide6.QtGui import QPixmap, QPainter as _QPainter, QRadialGradient
+                size = int(radius * 4) + 3
+                pixmap = QPixmap(size, size)
+                pixmap.fill(_Qt.transparent)
+                painter = _QPainter(pixmap)
+                painter.setRenderHint(_QPainter.Antialiasing, True)
+                painter.setPen(_Qt.NoPen)
+                half = size / 2.0
+                gradient = QRadialGradient(half, half, half)
+                gradient.setColorAt(0.0, QColor(255, 255, 255, 255))
+                gradient.setColorAt(0.34, QColor(255, 255, 255, 235))
+                gradient.setColorAt(0.52, QColor(255, 255, 255, 120))
+                gradient.setColorAt(0.76, QColor(255, 255, 255, 40))
+                gradient.setColorAt(1.0, QColor(255, 255, 255, 0))
+                painter.setBrush(gradient)
+                painter.drawEllipse(0, 0, size, size)
+                painter.end()
+                self._sprites[key] = pixmap
+            return pixmap
 
-            self._tip_timer = QTimer(self)
-            self._tip_timer.setInterval(50000)
-            self._tip_timer.timeout.connect(self._idle_tip)
-            self._tip_timer.start()
-
-        def say(self, emotion, text, duration=7000):
-            self.view.set_emotion(emotion)
-            if text:
-                self.speech.setText(str(text))
-                self.speech.show()
-            if duration:
-                self._revert_timer.start(max(1500, int(duration)))
+        def _tick(self):
+            import math
+            now = time.monotonic()
+            if self._last_tick is None:
+                dt = 0.033
             else:
-                self._revert_timer.stop()
+                dt = max(0.0, min(0.1, now - self._last_tick))
+            self._last_tick = now
+            self._elapsed += dt
+            w = float(max(1, self.width()))
+            h = float(max(1, self.height()))
+            rng = self._rng
+            for f in self._flakes:
+                f["y"] += f["speed"] * dt
+                f["base_x"] += f["wind"] * dt
+                if f["y"] - f["radius"] * 2.5 > h:
+                    f["y"] = -f["radius"] * 2.5 - rng.uniform(0.0, 30.0)
+                    f["base_x"] = rng.uniform(0.0, w)
+                if f["base_x"] < -32.0:
+                    f["base_x"] += w + 64.0
+                elif f["base_x"] > w + 32.0:
+                    f["base_x"] -= w + 64.0
+                f["x"] = f["base_x"] + math.sin(
+                    self._elapsed * f["freq"] + f["phase"]) * f["sway"]
+            self.update()
 
-        def _revert_to_idle(self):
-            self.view.set_emotion("idle")
-
-        def next_tip(self):
-            if not self.isVisible() or not self.TIPS:
-                return
-            import random
-            index = random.randrange(len(self.TIPS))
-            if len(self.TIPS) > 1 and index == self._last_tip:
-                index = (index + 1) % len(self.TIPS)
-            self._last_tip = index
-            self.say("happy", self.TIPS[index], 9000)
-            if not self._tip_timer.isActive():
-                self._tip_timer.start(50000)
-
-        def pet(self):
-            self.view.set_emotion("happy")
-            self.next_tip()
-
-        def _idle_tip(self):
-            if not self.isVisible() or self._revert_timer.isActive():
-                return
-            self.next_tip()
-
-        def hideEvent(self, event):
+        def paintEvent(self, event):
             try:
-                self._tip_timer.stop()
-                self._revert_timer.stop()
+                from PySide6.QtCore import QPointF
+                painter = QPainter(self)
+                painter.setRenderHint(QPainter.Antialiasing, True)
+                painter.setPen(Qt.NoPen)
+                for f in self._flakes:
+                    y = f["y"]
+                    if y < -16.0 or y > self.height() + 16.0:
+                        continue
+                    pixmap = self._sprite_for(f["radius"])
+                    size = pixmap.width()
+                    painter.setOpacity(f["alpha"])
+                    painter.drawPixmap(
+                        QPointF(f["x"] - size / 2.0, y - size / 2.0), pixmap)
+                painter.end()
             except Exception:
                 pass
-            super().hideEvent(event)
-
-        def showEvent(self, event):
-            try:
-                if not self._tip_timer.isActive():
-                    self._tip_timer.start(50000)
-            except Exception:
-                pass
-            super().showEvent(event)
-
-        def _start_drag(self, event):
-            if event.button() != Qt.LeftButton:
-                return False
-            self._drag_pos = (
-                event.globalPosition().toPoint()
-                - self.mapToGlobal(QPoint(0, 0))
-            )
-            self._dragged = False
-            event.accept()
-            return True
-
-        def _drag_to(self, event):
-            if self._drag_pos is None or not (event.buttons() & Qt.LeftButton):
-                return False
-            parent = self.parentWidget()
-            if parent is None:
-                return False
-            new_global = event.globalPosition().toPoint() - self._drag_pos
-            pos = parent.mapFromGlobal(new_global)
-            max_x = max(0, parent.width() - self.width())
-            max_y = max(0, parent.height() - self.height())
-            self.move(
-                max(0, min(pos.x(), max_x)),
-                max(0, min(pos.y(), max_y)),
-            )
-            self._dragged = True
-            event.accept()
-            return True
-
-        def _end_drag(self, event):
-            if self._drag_pos is None:
-                return False
-            dragged = self._dragged
-            self._drag_pos = None
-            if dragged:
-                self.moved.emit(self.x(), self.y())
-            else:
-                self.pet()
-            event.accept()
-            return True
-
-        def mousePressEvent(self, event):
-            if self._start_drag(event):
-                return
-            super().mousePressEvent(event)
-
-        def mouseMoveEvent(self, event):
-            if self._drag_to(event):
-                return
-            super().mouseMoveEvent(event)
-
-        def mouseReleaseEvent(self, event):
-            if self._end_drag(event):
-                return
-            super().mouseReleaseEvent(event)
 
         def eventFilter(self, obj, event):
-            try:
-                drag_objects = (
-                    getattr(self, "speech", None),
-                    getattr(self, "view", None),
-                )
-                if obj in drag_objects and obj is not None:
-                    if event.type() == QEvent.MouseButtonPress:
-                        if self._start_drag(event):
-                            return True
-                    elif event.type() == QEvent.MouseMove:
-                        if self._drag_to(event):
-                            return True
-                    elif event.type() == QEvent.MouseButtonRelease:
-                        if self._end_drag(event):
-                            return True
-            except Exception:
-                pass
+            if obj is self.parentWidget() and event.type() == QEvent.Resize:
+                self.setGeometry(obj.rect())
+                desired = self._desired_count()
+                if abs(len(self._flakes) - desired) > max(6, desired // 4):
+                    self._init_flakes()
             return super().eventFilter(obj, event)
 
-        def contextMenuEvent(self, event):
-            self.close()
-            event.accept()
-
         def shutdown(self):
-            self._silent_close = True
-            self.close()
-
-        def closeEvent(self, event):
-            self._tip_timer.stop()
-            self._revert_timer.stop()
-            if not self._silent_close:
-                self.closed.emit()
-            super().closeEvent(event)
+            try:
+                self._timer.stop()
+            except Exception:
+                pass
 
     class NoVirGUI(QMainWindow):
         update_result = Signal(object)
@@ -12609,9 +14323,16 @@ if GUI_MODE:
             self.worker = None
             self.advanced_mode = False
             self._toasts = []
-            self._snowman = None
+            self._snow_overlay = None
+            self._garland_bar = None
             self.update_result.connect(self._on_update_checked)
             self.init_ui()
+            if not self._winre_ui and not _IS_WINPE:
+                try:
+                    self._snow_overlay = SnowOverlay(self.main_container)
+                    self._snow_overlay.raise_()
+                except Exception:
+                    self._snow_overlay = None
             self._apply_display_geometry()
             self.toggle_advanced_mode(0)
             self._load_pinned_autostart_state()
@@ -12619,7 +14340,6 @@ if GUI_MODE:
             from PySide6.QtCore import QTimer as _QTimer
             _QTimer.singleShot(1200, self._warm_up_pages)
             if not self._winre_ui:
-                _QTimer.singleShot(1800, self._maybe_show_snowman)
                 _QTimer.singleShot(2500, self._startup_autostart_scan)
                 _QTimer.singleShot(6000, self.check_for_updates)
 
@@ -12945,6 +14665,12 @@ if GUI_MODE:
             top_layout.addWidget(self.btn_minimize)
             top_layout.addWidget(self.btn_close)
             self.layout.addWidget(self.top_bar)
+            if not self._winre_ui and not _IS_WINPE:
+                try:
+                    self._garland_bar = GarlandBar(self.main_container)
+                    self.layout.addWidget(self._garland_bar)
+                except Exception:
+                    self._garland_bar = None
 
             # среде восстановления или безопасном режиме.
             self.mode_banner = QFrame()
@@ -13075,14 +14801,11 @@ if GUI_MODE:
             update_action.triggered.connect(lambda checked=False: self.check_for_updates(manual=True))
             backup_action = quick_actions_menu.addAction(language_manager.translate("БЭКАПЫ"))
             backup_action.triggered.connect(lambda checked=False: self.show_backup_manager())
-            snowman_action = quick_actions_menu.addAction("СНЕГОВИК-ПОМОЩНИК")
-            snowman_action.triggered.connect(lambda checked=False: self._toggle_snowman())
             community_action = quick_actions_menu.addAction(language_manager.translate("СООБЩЕСТВО"))
             community_action.triggered.connect(lambda checked=False: self.switch_page(8))
             if self._is_winre():
                 update_action.setEnabled(False)
                 update_action.setText("ОБНОВЛЕНИЕ НЕДОСТУПНО В WINRE")
-                snowman_action.setVisible(False)
                 community_action.setEnabled(False)
                 community_action.setText("СООБЩЕСТВО НЕДОСТУПНО В WINRE")
             self._quick_action_refs = {
@@ -13096,27 +14819,6 @@ if GUI_MODE:
             self.btn_quick_actions.setMenu(quick_actions_menu)
             bottom_layout.addWidget(self.btn_quick_actions)
 
-            self.btn_easter_egg = QPushButton("ПАСХАЛКО")
-            self.btn_easter_egg.setFixedHeight(32 if _compact else 36)
-            self.btn_easter_egg.setCursor(Qt.PointingHandCursor)
-            self.btn_easter_egg.setStyleSheet(
-                "QPushButton { background: transparent; color: #666; border: 1px dashed #333; "
-                "font-size: 10px; font-weight: bold; padding: 0 12px; letter-spacing: 1px; }"
-                "QPushButton:hover { color: #fff; border-color: #777; }"
-            )
-            self.btn_easter_egg.clicked.connect(lambda checked=False: self.show_easter_egg())
-
-            self.btn_snowman = QPushButton("СНЕГОВИК")
-            self.btn_snowman.setFixedHeight(32 if _compact else 36)
-            self.btn_snowman.setCursor(Qt.PointingHandCursor)
-            self.btn_snowman.setStyleSheet(
-                "QPushButton { background: transparent; color: #666; border: 1px dashed #333; "
-                "font-size: 10px; font-weight: bold; padding: 0 12px; letter-spacing: 1px; }"
-                "QPushButton:hover { color: #fff; border-color: #777; }"
-            )
-            self.btn_snowman.setToolTip("Показать или скрыть снеговика-помощника")
-            self.btn_snowman.clicked.connect(lambda checked=False: self._toggle_snowman())
-
             bottom_support_btn = QPushButton(language_manager.translate("ПОДДЕРЖАТЬ АВТОРА"))
             bottom_support_btn.setFixedHeight(32 if _compact else 36)
             bottom_support_btn.setStyleSheet(
@@ -13127,12 +14829,8 @@ if GUI_MODE:
             bottom_support_btn.clicked.connect(lambda checked=False: self.show_support_dialog())
             bottom_layout.addStretch()
             if not self._is_winre():
-                bottom_layout.addWidget(self.btn_snowman)
-                bottom_layout.addWidget(self.btn_easter_egg)
                 bottom_layout.addWidget(bottom_support_btn)
             else:
-                self.btn_snowman.hide()
-                self.btn_easter_egg.hide()
                 bottom_support_btn.hide()
             self.layout.addWidget(bottom_bar)
 
@@ -14207,9 +15905,12 @@ if GUI_MODE:
                 self._status_mode.setText(
                     (tr("Авто") if auto else tr("Вручную")).upper())
             pm = win_version_icon(ver).pixmap(80, 80)
-            pm.setDevicePixelRatio(1.0)
-            self._status_icon.setPixmap(
-                pm.scaled(22, 22, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            if pm.isNull():
+                self._status_icon.clear()
+            else:
+                pm.setDevicePixelRatio(1.0)
+                self._status_icon.setPixmap(
+                    pm.scaled(22, 22, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
         def _ensure_page(self, index):
             """Лениво строит страницу при первом показе и подставляет её
@@ -14312,75 +16013,6 @@ if GUI_MODE:
                 title = "WINRE · " + title
             self.title_label.setText(title)
 
-
-        def show_easter_egg(self):
-            """ПАСХАЛКО: фото Ивана + музыка 67_mylove.mp3 (B&W minimal)."""
-            from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton
-            from PySide6.QtGui import QPixmap
-
-            base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
-            img_path = os.path.join(base, "Иван.png")
-            mp3_path = os.path.join(base, "67_mylove.mp3")
-
-            dlg = QDialog(self)
-            dlg.setWindowTitle("ПАСХАЛКО")
-            dlg.setMinimumSize(560, 640)
-            dlg.setStyleSheet(
-                "QDialog { background-color: #000000; color: #ffffff; }"
-                " QLabel { color: #ffffff; background: transparent; border: none; }"
-                " QPushButton { background-color: #111111; color: #ffffff; border: 1px solid #222222;"
-                " padding: 9px 22px; font-weight: bold; font-size: 12px; letter-spacing: 1px; }"
-                " QPushButton:hover { background-color: #1e1e1e; border-color: #555555; }"
-            )
-
-            lay = QVBoxLayout(dlg)
-            lay.setContentsMargins(18, 18, 18, 18)
-            lay.setSpacing(12)
-
-            title = QLabel("ПИЗДЕЦ")
-            title.setAlignment(Qt.AlignCenter)
-            title.setStyleSheet("color: #ffffff; font-size: 30px; font-weight: bold; letter-spacing: 8px;")
-            lay.addWidget(title)
-
-            image_label = QLabel()
-            image_label.setAlignment(Qt.AlignCenter)
-            if os.path.exists(img_path):
-                pix = QPixmap(img_path)
-                if not pix.isNull():
-                    image_label.setPixmap(pix.scaled(500, 470, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            else:
-                image_label.setText("Иван.png не найден")
-            lay.addWidget(image_label, 1)
-
-            hint = QLabel("67_mylove.mp3 — играет, пока открыто это окно")
-            hint.setAlignment(Qt.AlignCenter)
-            hint.setStyleSheet("color: #666666; font-size: 10px;")
-            lay.addWidget(hint)
-
-            close_btn = QPushButton("ЗАКРЫТЬ")
-            close_btn.clicked.connect(dlg.accept)
-            lay.addWidget(close_btn, 0, Qt.AlignCenter)
-
-            def _stop_music():
-                try:
-                    import ctypes
-                    ctypes.windll.winmm.mciSendStringW("close novir_paskhalko", None, 0, None)
-                except Exception:
-                    pass
-
-            if os.path.exists(mp3_path):
-                try:
-                    import ctypes
-                    ctypes.windll.winmm.mciSendStringW("close novir_paskhalko", None, 0, None)
-                    ctypes.windll.winmm.mciSendStringW(
-                        f'open "{mp3_path}" alias novir_paskhalko', None, 0, None)
-                    ctypes.windll.winmm.mciSendStringW("play novir_paskhalko", None, 0, None)
-                except Exception:
-                    pass
-
-            dlg.finished.connect(lambda _r: _stop_music())
-            dlg.exec()
-            _stop_music()
 
         def show_support_dialog(self):
             self._user_supported = False
@@ -23038,15 +24670,402 @@ if GUI_MODE:
                     self, "GpeditMsc",
                     "Не удалось открыть gpedit.msc:\n%s" % error)
 
-        def _tool_add_novir_to_winre(self):
-            source = sys.executable if getattr(sys, "frozen", False) else \
-                os.path.abspath(__file__)
-            if not os.path.isfile(source):
-                QMessageBox.warning(
-                    self, "NoVir в WinRE",
-                    "Не найден текущий файл NoVir:\n%s" % source)
+        def _winre_confirm(self, title, details):
+            from PySide6.QtWidgets import QMessageBox
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle(language_manager.translate(title))
+            box.setText(language_manager.translate(details))
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            box.setDefaultButton(QMessageBox.No)
+            box.button(QMessageBox.Yes).setText(language_manager.translate("ПРОДОЛЖИТЬ"))
+            box.button(QMessageBox.No).setText(language_manager.translate("ОТМЕНА"))
+            try:
+                self._bw_dialog(box)
+            except Exception:
+                pass
+            return box.exec() == QMessageBox.Yes
+
+        def _winre_on_progress(self, text):
+            if not hasattr(self, "_winre_progress_label"):
+                return
+            try:
+                self._winre_progress_label.setText(language_manager.translate(str(text)))
+                self._winre_progress_label.setVisible(True)
+            except Exception:
+                pass
+
+        def _winre_set_busy(self, busy, progress_text=""):
+            self._winre_busy = bool(busy)
+            if hasattr(self, "_winre_progress_label"):
+                try:
+                    if busy:
+                        self._winre_progress_label.setText(
+                            language_manager.translate(progress_text or "Подготовка…"))
+                        self._winre_progress_label.show()
+                    else:
+                        self._winre_progress_label.hide()
+                except Exception:
+                    pass
+            self._winre_update_ui()
+
+        def _winre_start_worker(self, kind, task):
+            from PySide6.QtCore import QThread, Signal
+            if getattr(self, "_winre_worker", None) is not None:
+                return False
+
+            class _WinREWorker(QThread):
+                progress = Signal(str)
+                done = Signal(object)
+                failed = Signal(str)
+
+                def run(self):
+                    try:
+                        result = task(lambda text: self.progress.emit(str(text)))
+                    except Exception as error:
+                        self.failed.emit(str(error))
+                        return
+                    self.done.emit(result)
+
+            worker = keep_thread(_WinREWorker(self))
+            worker.progress.connect(self._winre_on_progress)
+            worker.done.connect(lambda result, k=kind: self._winre_on_worker_done(k, result))
+            worker.failed.connect(lambda error, k=kind: self._winre_on_worker_failed(k, error))
+
+            def cleanup():
+                try:
+                    worker.deleteLater()
+                except Exception:
+                    pass
+                if getattr(self, "_winre_worker", None) is worker:
+                    self._winre_worker = None
+                if kind != "status":
+                    self._winre_set_busy(False)
+                    if kind in ("install", "uninstall"):
+                        from PySide6.QtCore import QTimer
+                        QTimer.singleShot(0, self._winre_start_status_refresh)
+
+            worker.finished.connect(cleanup)
+            self._winre_worker = worker
+            if kind != "status":
+                self._winre_set_busy(True, "Подготовка…")
+            worker.start()
+            return True
+
+        def _winre_start_status_refresh(self):
+            if getattr(self, "_winre_busy", False):
+                return
+            if getattr(self, "_winre_worker", None) is not None:
+                return
+            self._winre_start_worker("status", lambda progress: winre_get_status())
+            self._winre_update_ui()
+
+        def _winre_start_task(self, kind):
+            if getattr(self, "_winre_busy", False):
+                return
+            if getattr(self, "_winre_worker", None) is not None:
+                return
+            if kind == "install":
+                task = lambda progress: winre_integration_install(progress=progress)
+            elif kind == "uninstall":
+                task = lambda progress: winre_integration_uninstall(progress=progress)
+            else:
+                return
+            self._winre_start_worker(kind, task)
+
+        def _winre_on_worker_failed(self, kind, error):
+            if kind == "status":
+                self._winre_update_ui()
+                return
+            self._winre_on_worker_done(kind, {"success": False, "error": str(error or "Неизвестная ошибка.")})
+
+        def _winre_on_worker_done(self, kind, result):
+            if kind == "status":
+                if isinstance(result, dict):
+                    self._winre_status_cache = result
+                self._winre_update_ui()
+                return
+            if not isinstance(result, dict):
+                result = {"success": False, "error": "Неизвестный результат операции."}
+            status = result.get("status")
+            if isinstance(status, dict):
+                self._winre_status_cache = status
+            self._winre_update_ui()
+            try:
+                text = result.get("message") if result.get("success") else (
+                    result.get("error") or result.get("message") or "")
+                self.show_toast(
+                    "ГОТОВО" if result.get("success") else "ОШИБКА",
+                    str(text or ""),
+                    "success" if result.get("success") else "error",
+                )
+            except Exception:
+                pass
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda r=dict(result): self._winre_show_result(r))
+
+        def _winre_show_result(self, result):
+            from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton, QHBoxLayout, QVBoxLayout
+            if not isinstance(result, dict):
+                return
+            success = bool(result.get("success"))
+            tr_ = language_manager.translate
+            dialog = QDialog(self)
+            dialog.setWindowTitle(tr_("NoVir В WINRE"))
+            dialog.setModal(True)
+            dialog.resize(660, 430)
+            lay = QVBoxLayout(dialog)
+            lay.setContentsMargins(16, 14, 16, 14)
+            lay.setSpacing(10)
+            title = QLabel(tr_("ГОТОВО") if success else tr_("ОШИБКА"))
+            title.setStyleSheet(
+                "color: #ffffff; font-size: 16px; font-weight: bold; letter-spacing: 2px;"
+                " border: none; background: transparent;"
+                " font-family: 'Consolas', 'Courier New', monospace;")
+            lay.addWidget(title)
+            raw_message = result.get("message") if success else (
+                result.get("error") or result.get("message") or "Неизвестная ошибка.")
+            message_label = QLabel(tr_(str(raw_message or "")))
+            message_label.setWordWrap(True)
+            message_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            message_label.setStyleSheet(
+                "color: #ffffff; font-size: 12px; border: none; background: transparent;")
+            lay.addWidget(message_label)
+            logs = [str(item) for item in (result.get("logs") or []) if str(item).strip()]
+            if logs:
+                logs_title = QLabel(tr_("ПОДРОБНОСТИ"))
+                logs_title.setStyleSheet(
+                    "color: #888888; font-size: 10px; font-weight: bold; letter-spacing: 1px;"
+                    " border: none; background: transparent;")
+                lay.addWidget(logs_title)
+                log_view = QPlainTextEdit()
+                log_view.setReadOnly(True)
+                log_view.setPlainText("\n".join(logs))
+                log_view.setStyleSheet(
+                    "QPlainTextEdit { background: #000000; color: #bbbbbb; border: 1px solid #333333;"
+                    " font-family: Consolas, 'Courier New', monospace; font-size: 11px; }")
+                try:
+                    log_view.verticalScrollBar().setValue(log_view.verticalScrollBar().maximum())
+                except Exception:
+                    pass
+                lay.addWidget(log_view, 1)
+            else:
+                lay.addStretch(1)
+            row = QHBoxLayout()
+            row.addStretch(1)
+            close_btn = QPushButton(tr_("ЗАКРЫТЬ"))
+            close_btn.setMinimumHeight(32)
+            close_btn.setMinimumWidth(130)
+            close_btn.setCursor(Qt.PointingHandCursor)
+            close_btn.setDefault(True)
+            close_btn.clicked.connect(dialog.accept)
+            row.addWidget(close_btn)
+            lay.addLayout(row)
+            try:
+                self._bw_dialog(dialog)
+            except Exception:
+                pass
+            dialog.exec()
+
+        def _winre_format_status(self, state):
+            tr_ = language_manager.translate
+            if not isinstance(state, dict):
+                return tr_("Состояние WinRE неизвестно."), ""
+            if state.get("is_winre"):
+                return (tr_("NoVir запущен из WinRE."),
+                        tr_("Встраивание и удаление выполняются в обычной Windows от имени администратора."))
+            install_state = state.get("install_state") or "none"
+            details = []
+            if install_state in ("installed", "update_available"):
+                headline = (tr_("NoVir встроен в WinRE — доступно обновление.")
+                            if install_state == "update_available"
+                            else tr_("NoVir встроен в WinRE."))
+                installed_at = str(state.get("installed_at") or "").replace("T", " ")
+                app_version = str(state.get("app_version") or "")
+                if installed_at:
+                    line = tr_("Установлен:") + " " + installed_at
+                    if app_version:
+                        line += " · v" + app_version
+                    details.append(line)
+                details.append(tr_("Пункт меню загрузки: «NoVir Recovery». При выборе запускается NoVir, после выхода — штатное восстановление Windows."))
+            elif install_state == "incomplete":
+                headline = tr_("Интеграция неполная: пункт «NoVir Recovery» не найден в BCD.")
+                details.append(tr_("Нажмите «Встроить в WINRE», чтобы восстановить пункт меню, или «Убрать из WinRE»."))
+            else:
+                headline = tr_("NoVir не встроен в WinRE.")
+                enabled = state.get("winre_enabled")
+                if enabled is True:
+                    details.append(tr_("Windows RE включён. Встраивание добавит пункт меню «NoVir Recovery» и запуск NoVir в среде восстановления."))
+                elif enabled is False:
+                    details.append(tr_("Windows RE отключён. Сначала включите его командой reagentc /enable."))
+                elif not state.get("admin"):
+                    details.append(tr_("Для проверки и встраивания нужны права администратора — запустите NoVir от имени администратора."))
+                else:
+                    details.append(tr_("Не удалось определить состояние Windows RE."))
+            if not state.get("exe_path") and not state.get("is_winre"):
+                details.append(tr_("Для встраивания нужен собранный NoVir.exe: python -m PyInstaller NoVir.spec → dist\\NoVir.exe."))
+            return headline, "\n".join(details)
+
+        def _winre_refresh_texts(self):
+            if not hasattr(self, "_winre_title_label"):
+                return
+            tr_ = language_manager.translate
+            self._winre_title_label.setText(tr_("NoVir В WINRE"))
+            self._winre_hint_label.setText(tr_("Один клик встраивает NoVir в штатный WinRE и добавляет пункт «NoVir Recovery» в меню загрузки. Флешка и ADK не нужны, штатное восстановление Windows остаётся на месте."))
+            self._winre_boot_button.setText(tr_("ЗАГРУЗИТЬСЯ В WINRE"))
+            self._winre_remove_button.setText(tr_("УБРАТЬ ИЗ WINRE"))
+            self._winre_update_ui()
+
+        def _winre_update_ui(self):
+            if not hasattr(self, "_winre_primary_button"):
+                return
+            tr_ = language_manager.translate
+            busy = bool(getattr(self, "_winre_busy", False))
+            state = getattr(self, "_winre_status_cache", None)
+            if isinstance(state, dict):
+                headline, details = self._winre_format_status(state)
+                self._winre_status_label.setText(headline)
+                self._winre_details_label.setText(details)
+                self._winre_details_label.setVisible(bool(details))
+                inside = bool(state.get("is_winre"))
+                integrated = (
+                    bool(state.get("manifest"))
+                    or state.get("install_state") in ("installed", "update_available", "incomplete")
+                    or bool(state.get("boot_entry_guid"))
+                )
+                can_update = (
+                    state.get("install_state") in ("installed", "update_available")
+                    and bool(state.get("manifest"))
+                )
+                self._winre_primary_button.setText(
+                    tr_("ОБНОВИТЬ В WINRE") if can_update else tr_("ВСТРОИТЬ В WINRE"))
+                self._winre_primary_button.setEnabled(
+                    not busy and not inside and bool(state.get("admin"))
+                    and bool(state.get("exe_path")))
+                self._winre_remove_button.setVisible(integrated and not inside)
+                self._winre_remove_button.setEnabled(not busy and not inside)
+                self._winre_boot_button.setVisible(not inside)
+                self._winre_boot_button.setEnabled(
+                    not busy and not inside and bool(state.get("admin")))
+                exe_error = str(state.get("exe_error") or "")
+                self._winre_primary_button.setToolTip(exe_error)
+            elif not busy:
+                self._winre_status_label.setText(tr_("Проверка состояния WinRE…"))
+                self._winre_details_label.setText("")
+                self._winre_details_label.setVisible(False)
+                self._winre_primary_button.setEnabled(False)
+                self._winre_remove_button.setVisible(False)
+                self._winre_boot_button.setVisible(True)
+                self._winre_boot_button.setEnabled(False)
+            if busy:
+                self._winre_primary_button.setEnabled(False)
+                self._winre_remove_button.setEnabled(False)
+                self._winre_boot_button.setEnabled(False)
+
+        def _winre_on_primary(self):
+            if getattr(self, "_winre_busy", False) or getattr(self, "_winre_worker", None) is not None:
                 return
             if self._is_winre_mode():
+                QMessageBox.information(
+                    self, language_manager.translate("NoVir В WINRE"),
+                    language_manager.translate("Встройка выполняется из обычной Windows, а не из WinRE."))
+                return
+            state = self._winre_status_cache if isinstance(self._winre_status_cache, dict) else {}
+            if state:
+                updating = state.get("install_state") in ("installed", "update_available")
+            else:
+                updating = bool(_winre_load_manifest())
+            if updating:
+                title = "Обновить NoVir в WinRE"
+                details = ("Копия NoVir.exe в образе WinRE будет заменена текущей версией, а запуск в WinRE — перенастроен.\n\n"
+                           "Пункт меню «NoVir Recovery» и штатное восстановление Windows сохраняются.")
+            else:
+                title = "Встроить NoVir в WinRE"
+                details = ("Будет смонтирован образ WinRE: в папку Tools добавится NoVir.exe, а winpeshl.ini запустит NoVir перед штатным восстановлением Windows.\n\n"
+                           "В меню загрузки появится пункт «NoVir Recovery». Если меню было скрыто, оно будет включено (таймаут 10 с). Флешка и ADK не нужны.")
+            if not self._winre_confirm(title, details):
+                return
+            self._winre_start_task("install")
+
+        def _winre_on_uninstall(self):
+            if getattr(self, "_winre_busy", False) or getattr(self, "_winre_worker", None) is not None:
+                return
+            if self._is_winre_mode():
+                QMessageBox.information(
+                    self, language_manager.translate("NoVir В WINRE"),
+                    language_manager.translate("Удаление выполняется из обычной Windows, а не из WinRE."))
+                return
+            if not self._winre_confirm(
+                    "Убрать NoVir из WinRE",
+                    "NoVir.exe будет удалён из образа WinRE, а winpeshl.ini вернётся к штатному запуску восстановления Windows.\n\n"
+                    "Пункт меню «NoVir Recovery» будет удалён, исходные настройки меню загрузки восстановлены. Штатный Windows RE останется рабочим."):
+                return
+            self._winre_start_task("uninstall")
+
+        def _winre_on_boot(self):
+            if self._is_winre_mode():
+                return
+            state = self._winre_status_cache if isinstance(self._winre_status_cache, dict) else {}
+            is_admin = bool(state.get("admin")) if "admin" in state else bool(check_admin_status())
+            if not is_admin:
+                QMessageBox.warning(
+                    self, language_manager.translate("NoVir В WINRE"),
+                    language_manager.translate("Нужны права администратора: запустите NoVir от имени администратора."))
+                return
+            if state.get("winre_enabled") is False:
+                QMessageBox.warning(
+                    self, language_manager.translate("NoVir В WINRE"),
+                    language_manager.translate("Windows RE отключён. Сначала включите его командой reagentc /enable."))
+                return
+            if not self._winre_confirm(
+                    "Загрузиться в WinRE",
+                    "Windows перезагрузится в среду восстановления.\n\n"
+                    "Если NoVir встроен, он запустится автоматически; после его выхода или закрытия откроется штатное восстановление Windows. Несохранённые данные будут потеряны."):
+                return
+            ok, error = winre_reboot_to_recovery()
+            if not ok:
+                QMessageBox.warning(
+                    self, language_manager.translate("NoVir В WINRE"),
+                    language_manager.translate("Не удалось запланировать загрузку в WinRE:") + "\n" + str(error or ""))
+                return
+            try:
+                self.show_toast("WinRE", language_manager.translate("Перезагрузка в WinRE запланирована."))
+            except Exception:
+                pass
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle(language_manager.translate("Загрузиться в WinRE"))
+            box.setText(language_manager.translate("Перезагрузить компьютер сейчас?"))
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            box.setDefaultButton(QMessageBox.No)
+            box.button(QMessageBox.Yes).setText(language_manager.translate("ПЕРЕЗАГРУЗИТЬ"))
+            box.button(QMessageBox.No).setText(language_manager.translate("ПОЗЖЕ"))
+            try:
+                self._bw_dialog(box)
+            except Exception:
+                pass
+            if box.exec() == QMessageBox.Yes:
+                try:
+                    shutdown = os.path.join(_winre_system_root(), "System32", "shutdown.exe")
+                    if not os.path.isfile(shutdown):
+                        shutdown = "shutdown"
+                    subprocess.Popen(
+                        [shutdown, "/r", "/t", "5"],
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                except Exception as ex:
+                    QMessageBox.warning(
+                        self, language_manager.translate("NoVir В WINRE"),
+                        language_manager.translate("Не удалось перезагрузить компьютер:") + "\n" + str(ex))
+
+        def _tool_add_novir_to_winre(self):
+            if self._is_winre_mode():
+                source = sys.executable if getattr(sys, "frozen", False) else \
+                    os.path.abspath(__file__)
+                if not os.path.isfile(source):
+                    QMessageBox.warning(
+                        self, "NoVir в WinRE",
+                        "Не найден текущий файл NoVir:\n%s" % source)
+                    return
                 target_dir = r"X:\Tools"
                 try:
                     os.makedirs(target_dir, exist_ok=True)
@@ -23067,72 +25086,7 @@ if GUI_MODE:
                         "Не удалось скопировать NoVir в X:\\Tools:\n%s"
                         % error)
                 return
-            if not confirm_high_risk_action(
-                    "Добавить NoVir в WinRE",
-                    "Будет смонтирован образ Winre.wim, в него добавлен "
-                    "NoVir.exe и создана папка Tools. Изменения будут "
-                    "зафиксированы в образе WinRE."):
-                return
-            winre_image = ""
-            for candidate in (
-                    os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                                 "System32", "Recovery", "Winre.wim"),
-                    os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                                 "System32", "Recovery", "WinRE.wim")):
-                if os.path.isfile(candidate):
-                    winre_image = candidate
-                    break
-            if not winre_image:
-                QMessageBox.information(
-                    self, "NoVir в WinRE",
-                    "Файл Winre.wim не найден в System32\\Recovery.\n"
-                    "WinRE может находиться на отдельном разделе. "
-                    "Используйте «Сохранение WinRE» или официальную "
-                    "WinPE-флешку.")
-                return
-            mount_dir = os.path.join(
-                tempfile.gettempdir(), "novir_winre_mount")
-            try:
-                if os.path.isdir(mount_dir) and os.listdir(mount_dir):
-                    QMessageBox.warning(
-                        self, "NoVir в WinRE",
-                        "Каталог монтирования уже занят:\n%s" % mount_dir)
-                    return
-                os.makedirs(mount_dir, exist_ok=True)
-                reagentc = os.path.join(
-                    os.environ.get("SystemRoot", r"C:\Windows"),
-                    "System32", "reagentc.exe")
-                ok, out, err = _run_safe_process(
-                    [reagentc, "/mountre", "/path", mount_dir], timeout=120)
-                if not ok:
-                    QMessageBox.warning(
-                        self, "NoVir в WinRE",
-                        "Не удалось смонтировать Winre.wim:\n%s"
-                        % (err or out))
-                    return
-                tools_dir = os.path.join(mount_dir, "Tools")
-                os.makedirs(tools_dir, exist_ok=True)
-                shutil.copy2(source, os.path.join(tools_dir, "NoVir.exe"))
-                with open(os.path.join(tools_dir, "NoVir.cmd"),
-                          "w", encoding="ascii") as fh:
-                    fh.write('@echo off\r\nstart "" "%~dp0NoVir.exe"\r\n')
-                ok, out, err = _run_safe_process(
-                    [reagentc, "/unmountre", "/commit"], timeout=120)
-                if ok:
-                    QMessageBox.information(
-                        self, "NoVir в WinRE",
-                        "NoVir добавлен в образ WinRE.\n"
-                        "В среде восстановления запускайте "
-                        "X:\\Tools\\NoVir.cmd")
-                else:
-                    QMessageBox.warning(
-                        self, "NoVir в WinRE",
-                        "Файлы добавлены, но образ не зафиксирован:\n%s"
-                        % (err or out))
-            except Exception as error:
-                QMessageBox.warning(
-                    self, "NoVir в WinRE",
-                    "Ошибка добавления NoVir в WinRE:\n%s" % error)
+            self._winre_on_primary()
 
         def _tool_novir_cmdline(self):
             command = self._novir_launch_text()
@@ -24404,7 +26358,9 @@ if GUI_MODE:
                 "Диспетчер задач":         ["задача", "процесс", "блокировка", "таскменеджер", "taskmgr", "заморозка",
                                              "завдання", "процес", "блокування", "заморожування", "task manager", "kill process"],
                 "Добавить NoVir в WinRE":  ["winre", "wim", "образ", "встроить", "загрузка",
-                                             "вбудувати", "завантаження", "integrate novir", "winre.wim"],
+                                             "novir recovery", "меню загрузки", "winpeshl", "reagentc",
+                                             "вбудувати", "завантаження", "integrate novir", "winre.wim",
+                                             "boot menu", "recovery"],
                 "Записать NoVir в CmdLine":["cmdline", "автозапуск", "загрузка", "реестр", "setup",
                                              "реєстр", "завантаження", "setup cmdline"],
                 "Записать NoVir в Службы": ["служба", "service", "автозапуск", "запуск",
@@ -24617,7 +26573,7 @@ if GUI_MODE:
             tools_cards = [
                 ("GpeditMsc", "Открыть редактор групповых политик (в WinRE недоступен)",
                  self._tool_gpedit_msc),
-                ("Добавить NoVir в WinRE", "Встроить NoVir.exe в образ Winre.wim или X:\\Tools",
+                ("Добавить NoVir в WinRE", "Встроить NoVir в WinRE и пункт «NoVir Recovery» в меню загрузки (или X:\\Tools)",
                  self._tool_add_novir_to_winre),
                 ("Записать NoVir в CmdLine", "Автозапуск через HKLM\\SYSTEM\\Setup\\CmdLine",
                  self._tool_novir_cmdline),
@@ -26397,11 +28353,6 @@ if GUI_MODE:
                 self.recovery_outcomes = {}
                 self.incident_findings = []
             
-            self._snowman_say(
-                "thinking",
-                "Проверяю систему: службы, сеть, загрузчик и защиту...",
-                0,
-            )
             try:
                 from PySide6.QtCore import QCoreApplication
                 QCoreApplication.processEvents()
@@ -26501,44 +28452,44 @@ if GUI_MODE:
             )
             self.current_issues_text = "\n".join(context_lines)
             self.update_recovery_controls()
-            try:
-                issues = [item for item in self.diag_results if item.get("needs_fix")]
-                if issues:
-                    names = ", ".join(
-                        str(item.get("name", "")).split(" (")[0]
-                        for item in issues[:3]
-                    )
-                    emotion = "alert" if len(issues) >= 3 else "thinking"
-                    self._snowman_say(
-                        emotion,
-                        f"Нашёл проблемы: {names}. Смотри таблицу диагностики.",
-                        9000,
-                    )
-                else:
-                    self._snowman_say(
-                        "happy",
-                        "Диагностика чистая. Система выглядит здоровой.",
-                        7000,
-                    )
-            except Exception:
-                pass
 
         def check_services(self):
             import subprocess
             services = {'wuauserv': 'Windows Update', 'BITS': 'BITS', 'Winmgmt': 'WMI', 'wscsvc': 'Security Center'}
             bad_services = []
+            unavailable = []
             try:
                 for srv, name in services.items():
-                    res = subprocess.run(["sc", "query", srv], capture_output=True, text=True, creationflags=0x08000000)
+                    res = subprocess.run(
+                        ["sc", "query", srv],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    if res.returncode != 0:
+                        unavailable.append(name)
+                        continue
                     if "1060" in res.stdout or "STOPPED" in res.stdout:
-                        qc = subprocess.run(["sc", "qc", srv], capture_output=True, text=True, creationflags=0x08000000)
+                        qc = subprocess.run(
+                            ["sc", "qc", srv],
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        if qc.returncode != 0:
+                            unavailable.append(name)
+                            continue
                         if "DISABLED" in qc.stdout:
                             bad_services.append(name)
                 
                 if bad_services:
                     return "! WARNING", f"{language_manager.translate('Отключены службы:')} {', '.join(bad_services)}", True
+                if unavailable:
+                    return "i INFO", f"{language_manager.translate('Не удалось проверить службы:')} {', '.join(unavailable)}", False
                 return "✓ OK", language_manager.translate("Все критические службы работают"), False
-            except:
+            except (OSError, subprocess.SubprocessError):
                 return "i INFO", language_manager.translate("Проверка служб пропущена"), False
 
         def check_dns(self):
@@ -26596,18 +28547,29 @@ if GUI_MODE:
 
         def check_windows_update(self):
             import subprocess
-            results = {}
             services = {'wuauserv': 'Windows Update', 'BITS': 'BITS', 'cryptsvc': 'CryptSvc', 'msiserver': 'MSI Installer'}
             broken = []
+            unavailable = []
             for srv, name in services.items():
                 try:
-                    qc = subprocess.run(["sc", "qc", srv], capture_output=True, text=True, creationflags=0x08000000)
+                    qc = subprocess.run(
+                        ["sc", "qc", srv],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        creationflags=0x08000000,
+                    )
+                    if qc.returncode != 0:
+                        unavailable.append(name)
+                        continue
                     if "DISABLED" in qc.stdout:
                         broken.append(name)
-                except:
-                    pass
+                except (OSError, subprocess.SubprocessError):
+                    unavailable.append(name)
             if broken:
                 return "! WARNING", f"{language_manager.translate('Отключены компоненты:')} {', '.join(broken)}", True
+            if unavailable:
+                return "i INFO", f"{language_manager.translate('Не удалось проверить компоненты:')} {', '.join(unavailable)}", False
             import winreg
             try:
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate") as k:
@@ -26625,17 +28587,23 @@ if GUI_MODE:
             import os
             cache_path = os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'SoftwareDistribution', 'Download')
             try:
+                if not os.path.isdir(cache_path):
+                    return "i INFO", language_manager.translate("Не удалось проверить кэш обновлений"), False
+
+                def raise_walk_error(error):
+                    raise error
+
                 total = sum(
                     os.path.getsize(os.path.join(dirpath, f))
-                    for dirpath, _, fnames in os.walk(cache_path)
+                    for dirpath, _, fnames in os.walk(cache_path, onerror=raise_walk_error)
                     for f in fnames
                 )
                 mb = total / (1024 * 1024)
                 if mb > 500:
                     return "i ИНФО", f"{language_manager.translate('Кэш обновлений занимает')} {mb:.0f} MB — {language_manager.translate('можно очистить')}", False
                 return "✓ OK", f"{language_manager.translate('Кэш обновлений')} {mb:.0f} MB", False
-            except:
-                return "✓ OK", language_manager.translate("Кэш обновлений доступен"), False
+            except OSError:
+                return "i INFO", language_manager.translate("Не удалось проверить кэш обновлений"), False
 
         def check_wmi(self):
             import subprocess
@@ -26699,14 +28667,33 @@ if GUI_MODE:
         def check_proxy(self):
             import winreg
             try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+                key = winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                )
+            except FileNotFoundError:
+                return "✓ OK", language_manager.translate("Прокси отключен"), False
+            except PermissionError:
+                return "i INFO", language_manager.translate("Нет прав для проверки прокси"), False
+            except OSError:
+                return "i INFO", language_manager.translate("Не удалось проверить настройки прокси"), False
+
+            try:
+                with key:
                     proxy_enable, _ = winreg.QueryValueEx(key, "ProxyEnable")
-                    if proxy_enable == 1:
+                    if proxy_enable != 1:
+                        return "✓ OK", language_manager.translate("Прокси отключен"), False
+                    try:
                         proxy_server, _ = winreg.QueryValueEx(key, "ProxyServer")
-                        return "i INFO", f"{language_manager.translate('Прокси включен (может быть настроен пользователем):')} {proxy_server}", False
-            except:
-                pass
-            return "✓ OK", language_manager.translate("Прокси отключен или системная настройка недоступна"), False
+                    except FileNotFoundError:
+                        return "i INFO", language_manager.translate("Прокси включен, но адрес сервера не найден"), False
+                    return "i INFO", f"{language_manager.translate('Прокси включен (может быть настроен пользователем):')} {proxy_server}", False
+            except FileNotFoundError:
+                return "✓ OK", language_manager.translate("Прокси отключен"), False
+            except PermissionError:
+                return "i INFO", language_manager.translate("Нет прав для проверки прокси"), False
+            except OSError:
+                return "i INFO", language_manager.translate("Не удалось проверить настройки прокси"), False
             
         def check_safeboot(self):
             import winreg
@@ -26983,6 +28970,97 @@ if GUI_MODE:
             recovery_row.addWidget(self.winre_status_value)
             layout.addLayout(recovery_row)
 
+            self._winre_worker = None
+            self._winre_busy = False
+            self._winre_status_cache = None
+            winre_int_frame = QFrame()
+            winre_int_frame.setObjectName("WinREIntegration")
+            winre_int_frame.setStyleSheet(
+                "QFrame#WinREIntegration { background: #000000; border: 1px solid #333333; }")
+            winre_int_layout = QVBoxLayout(winre_int_frame)
+            winre_int_layout.setContentsMargins(14, 12, 14, 12)
+            winre_int_layout.setSpacing(8)
+
+            self._winre_title_label = QLabel(language_manager.translate("NoVir В WINRE"))
+            self._winre_title_label.setStyleSheet(
+                "color: #ffffff; font-size: 13px; font-weight: bold; letter-spacing: 1px;"
+                " border: none; background: transparent;"
+                " font-family: 'Consolas', 'Courier New', monospace;")
+            winre_int_layout.addWidget(self._winre_title_label)
+
+            self._winre_hint_label = QLabel(language_manager.translate(
+                "Один клик встраивает NoVir в штатный WinRE и добавляет пункт «NoVir Recovery» в меню загрузки. "
+                "Флешка и ADK не нужны, штатное восстановление Windows остаётся на месте."))
+            self._winre_hint_label.setWordWrap(True)
+            self._winre_hint_label.setStyleSheet(
+                "color: #888888; font-size: 11px; border: none; background: transparent;")
+            winre_int_layout.addWidget(self._winre_hint_label)
+
+            self._winre_status_label = QLabel(language_manager.translate("Проверка состояния WinRE…"))
+            self._winre_status_label.setWordWrap(True)
+            self._winre_status_label.setStyleSheet(
+                "color: #ffffff; font-size: 13px; font-weight: bold;"
+                " border: none; background: transparent;")
+            winre_int_layout.addWidget(self._winre_status_label)
+
+            self._winre_details_label = QLabel("")
+            self._winre_details_label.setWordWrap(True)
+            self._winre_details_label.setStyleSheet(
+                "color: #aaaaaa; font-size: 11px; border: none; background: transparent;")
+            self._winre_details_label.hide()
+            winre_int_layout.addWidget(self._winre_details_label)
+
+            self._winre_progress_label = QLabel("")
+            self._winre_progress_label.setWordWrap(True)
+            self._winre_progress_label.setStyleSheet(
+                "color: #ffffff; font-size: 11px; border: none; background: transparent;")
+            self._winre_progress_label.hide()
+            winre_int_layout.addWidget(self._winre_progress_label)
+
+            winre_btn_row = QHBoxLayout()
+            winre_btn_row.setSpacing(8)
+            self._winre_primary_button = QPushButton(language_manager.translate("ВСТРОИТЬ В WINRE"))
+            self._winre_primary_button.setMinimumHeight(38)
+            self._winre_primary_button.setCursor(Qt.PointingHandCursor)
+            self._winre_primary_button.setStyleSheet(
+                "QPushButton { background: #000000; color: #ffffff; border: 1px solid #ffffff;"
+                " font-size: 11px; font-weight: bold; letter-spacing: 1px; padding: 6px 12px;"
+                " font-family: 'Consolas', 'Courier New', monospace; }"
+                "QPushButton:hover { background: #ffffff; color: #000000; }"
+                "QPushButton:pressed { background: #cccccc; border-color: #cccccc; }"
+                "QPushButton:disabled { color: #555555; border-color: #333333; background: #000000; }")
+            self._winre_primary_button.clicked.connect(self._winre_on_primary)
+            winre_btn_row.addWidget(self._winre_primary_button, 1)
+
+            self._winre_boot_button = QPushButton(language_manager.translate("ЗАГРУЗИТЬСЯ В WINRE"))
+            self._winre_boot_button.setMinimumHeight(38)
+            self._winre_boot_button.setCursor(Qt.PointingHandCursor)
+            self._winre_boot_button.setStyleSheet(
+                "QPushButton { background: #000000; color: #dddddd; border: 1px solid #444444;"
+                " font-size: 11px; font-weight: bold; letter-spacing: 1px; padding: 6px 12px;"
+                " font-family: 'Consolas', 'Courier New', monospace; }"
+                "QPushButton:hover { border-color: #ffffff; color: #ffffff; }"
+                "QPushButton:pressed { background: #222222; }"
+                "QPushButton:disabled { color: #555555; border-color: #222222; }")
+            self._winre_boot_button.clicked.connect(self._winre_on_boot)
+            winre_btn_row.addWidget(self._winre_boot_button, 1)
+
+            self._winre_remove_button = QPushButton(language_manager.translate("УБРАТЬ ИЗ WINRE"))
+            self._winre_remove_button.setMinimumHeight(38)
+            self._winre_remove_button.setCursor(Qt.PointingHandCursor)
+            self._winre_remove_button.setStyleSheet(
+                "QPushButton { background: #000000; color: #dddddd; border: 1px solid #444444;"
+                " font-size: 11px; font-weight: bold; letter-spacing: 1px; padding: 6px 12px;"
+                " font-family: 'Consolas', 'Courier New', monospace; }"
+                "QPushButton:hover { background: #ffffff; color: #000000; border-color: #ffffff; }"
+                "QPushButton:pressed { background: #cccccc; border-color: #cccccc; }"
+                "QPushButton:disabled { color: #555555; border-color: #222222; }")
+            self._winre_remove_button.clicked.connect(self._winre_on_uninstall)
+            self._winre_remove_button.hide()
+            winre_btn_row.addWidget(self._winre_remove_button, 1)
+            winre_int_layout.addLayout(winre_btn_row)
+            layout.addWidget(winre_int_frame)
+
             user_row = QHBoxLayout()
             self.current_user_label = QLabel(language_manager.translate("Текущий пользователь:"))
             user_row.addWidget(self.current_user_label, 1)
@@ -27089,9 +29167,12 @@ if GUI_MODE:
                 self.winre_status_value.setText(language_manager.translate("Да" if self.in_winre_environment else "Нет"))
                 self.current_user_label.setText(language_manager.translate("Текущий пользователь:"))
                 self.disable_quick_launch_button.setText(language_manager.translate("Отключить удобный запуск"))
+                self._winre_refresh_texts()
 
             retranslate_settings()
             page.retranslate_ui = retranslate_settings
+            self._winre_update_ui()
+            self._winre_start_status_refresh()
             return page
 
         def toggle_always_on_top(self, state):
@@ -27850,62 +29931,6 @@ if GUI_MODE:
                 pass
             self._reposition_toasts()
 
-        def _ensure_snowman(self):
-            if self._is_winre():
-                return None
-            if self._snowman is None:
-                self._snowman = SnowmanCompanion(self.main_container)
-                self._snowman.closed.connect(self._on_snowman_closed)
-                self._snowman.moved.connect(self._save_snowman_position)
-            return self._snowman
-
-        def _position_snowman(self):
-            if self._snowman is None:
-                return
-            parent = self._snowman.parentWidget()
-            if parent is None:
-                return
-            width = self._snowman.width()
-            height = self._snowman.height()
-            x = y = None
-            try:
-                settings = load_app_settings()
-                saved_x = settings.get("snowman_x")
-                saved_y = settings.get("snowman_y")
-                if isinstance(saved_x, (int, float)) and isinstance(saved_y, (int, float)):
-                    x = int(saved_x)
-                    y = int(saved_y)
-            except Exception:
-                pass
-            if x is None or y is None:
-                x = parent.width() - width - 22
-                y = parent.height() - height - 88
-            max_x = max(0, parent.width() - width)
-            max_y = max(0, parent.height() - height)
-            self._snowman.move(max(0, min(x, max_x)), max(0, min(y, max_y)))
-            self._snowman.raise_()
-
-        def _clamp_snowman(self):
-            snowman = getattr(self, "_snowman", None)
-            if snowman is None or not snowman.isVisible():
-                return
-            parent = snowman.parentWidget()
-            if parent is None:
-                return
-            max_x = max(0, parent.width() - snowman.width())
-            max_y = max(0, parent.height() - snowman.height())
-            snowman.move(
-                max(0, min(snowman.x(), max_x)),
-                max(0, min(snowman.y(), max_y)),
-            )
-
-        def _save_snowman_position(self, x, y):
-            try:
-                save_app_setting("snowman_x", int(x))
-                save_app_setting("snowman_y", int(y))
-            except Exception:
-                pass
-
         def _is_winre(self):
             if getattr(self, "_winre_ui", False):
                 return True
@@ -27933,89 +29958,6 @@ if GUI_MODE:
                 pass
             return False
 
-        def _maybe_show_snowman(self):
-            if self._winre_ui or self._is_winre():
-                return
-            try:
-                enabled = bool(load_app_settings().get("snowman_enabled", True))
-            except Exception:
-                enabled = True
-            if not enabled:
-                return
-            snowman = self._ensure_snowman()
-            snowman.show()
-            snowman.raise_()
-            self._position_snowman()
-            snowman.say(
-                "happy",
-                "Привет! Я снеговик NoVir. Если что-то сломается — подскажу, что чинить.",
-                9000,
-            )
-            self._update_snowman_button()
-
-        def _toggle_snowman(self):
-            if self._winre_ui or self._is_winre():
-                return
-            snowman = self._ensure_snowman()
-            if snowman.isVisible():
-                snowman.close()
-                return
-            try:
-                save_app_setting("snowman_enabled", True)
-            except Exception:
-                pass
-            snowman.show()
-            snowman.raise_()
-            self._position_snowman()
-            snowman.say("happy", "Я вернулся! Жми «СОВЕТ», если нужна подсказка.", 7000)
-            self._update_snowman_button()
-
-        def _on_snowman_closed(self):
-            try:
-                save_app_setting("snowman_enabled", False)
-            except Exception:
-                pass
-            self._update_snowman_button()
-
-        def _update_snowman_button(self):
-            button = getattr(self, "btn_snowman", None)
-            if button is None:
-                return
-            visible = bool(self._snowman is not None and self._snowman.isVisible())
-            button.setText("СНЕГОВИК ✓" if visible else "СНЕГОВИК")
-            button.setToolTip(
-                "Скрыть снеговика-помощника" if visible
-                else "Показать снеговика-помощника")
-
-        def _snowman_say(self, emotion, text, duration=7000):
-            snowman = getattr(self, "_snowman", None)
-            if snowman is not None and snowman.isVisible():
-                try:
-                    snowman.say(emotion, text, duration)
-                except Exception:
-                    pass
-
-        def _snowman_react(self, kind, title, message=""):
-            snowman = getattr(self, "_snowman", None)
-            if snowman is None or not snowman.isVisible():
-                return
-            kind = (kind or "").lower()
-            if kind == "error":
-                emotion = "sad"
-            elif kind in ("warning", "warn"):
-                emotion = "thinking"
-            elif kind == "success":
-                emotion = "happy"
-            else:
-                return
-            text = title or ""
-            if message:
-                text = f"{text}: {message}" if text else message
-            text = " ".join(str(text).split())
-            if len(text) > 120:
-                text = text[:117].rstrip() + "..."
-            self._snowman_say(emotion, text, 6500)
-
         def show_toast(self, title, message="", kind="success", duration=4200):
             """Показать B&W-уведомление, плавно выезжающее из левого верхнего угла."""
             if not hasattr(self, "main_container"):
@@ -28040,8 +29982,6 @@ if GUI_MODE:
                 toast.closed.connect(lambda t=toast: self._remove_toast(t))
                 toast.start(y)
                 toast.raise_()
-                if kind in ("success", "error", "warning", "warn"):
-                    self._snowman_react(kind, title_text, message_text)
             except Exception as error:
                 print(f"[TOAST] Не удалось показать уведомление: {error}")
 
@@ -28050,10 +29990,6 @@ if GUI_MODE:
             try:
                 if getattr(self, "_toasts", None):
                     self._reposition_toasts()
-            except Exception:
-                pass
-            try:
-                self._clamp_snowman()
             except Exception:
                 pass
 
@@ -28312,11 +30248,6 @@ if GUI_MODE:
             from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QProgressBar, QPushButton
             from PySide6.QtCore import Qt, QTimer
             tr = language_manager.translate
-            self._snowman_say(
-                "thinking",
-                "Запускаю комплексное лечение. Иду по шагам, не закрывай окно.",
-                0,
-            )
             completed = {"done": False}
 
             dlg = QDialog(self)
@@ -28371,11 +30302,6 @@ if GUI_MODE:
                     lbl_log.setText(tr("Лучше перезагрузить комп."))
                     btn_close.setEnabled(True)
                     completed["done"] = True
-                    self._snowman_say(
-                        "happy",
-                        "Все безопасные исправления применены. Перезагрузи компьютер.",
-                        10000,
-                    )
                     return
                 
                 i = step_idx[0]
@@ -28399,12 +30325,6 @@ if GUI_MODE:
 
             QTimer.singleShot(400, next_step)
             dlg.exec()
-            if not completed["done"]:
-                self._snowman_say(
-                    "idle",
-                    "Лечение остановлено. Я рядом, если нужна подсказка.",
-                    6000,
-                )
 
         def show_audit_log(self):
             import os
@@ -28680,8 +30600,8 @@ if GUI_MODE:
             """Корректно останавливаем все фоновые потоки перед закрытием"""
             self._closing = True
             try:
-                if getattr(self, "_snowman", None) is not None:
-                    self._snowman.shutdown()
+                if getattr(self, "_snow_overlay", None) is not None:
+                    self._snow_overlay.shutdown()
             except Exception:
                 pass
             try:

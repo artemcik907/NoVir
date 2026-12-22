@@ -105,12 +105,13 @@ if os.path.exists(opengl32sw):
 
 # Guarantee qwindows.dll exists in both platforms/ and PySide6/plugins/platforms/
 platforms_dir = os.path.join(pyside_dir, 'plugins', 'platforms')
-extra_datas = [
+extra_datas = []
+for source, destination in (
     ('win_icons', 'win_icons'),
-    ('Иван.png', '.'),
-    ('67_mylove.mp3', '.'),
     ('fatality.mp3', '.'),
-]
+):
+    if os.path.exists(source):
+        extra_datas.append((source, destination))
 if os.path.exists(platforms_dir):
     for f in os.listdir(platforms_dir):
         if f.endswith('.dll'):
@@ -131,7 +132,8 @@ a = Analysis(
     ],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=['rthooks/pyi_rthook_winpe.py'],
+    # virus_recovery.py configures the WinPE DLL and Qt paths before importing Qt.
+    runtime_hooks=[],
     excludes=[
         'PySide6.QtSql',
         'PySide6.QtQuick',
@@ -178,7 +180,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='NoVir_Clean',
+    name='NoVir',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -191,5 +193,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['icon.ico'],
+    icon='icon.ico' if os.path.isfile('icon.ico') else None,
 )

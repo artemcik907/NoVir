@@ -106,12 +106,20 @@ if os.path.exists(opengl32sw):
 # Guarantee qwindows.dll exists in both platforms/ and PySide6/plugins/platforms/
 platforms_dir = os.path.join(pyside_dir, 'plugins', 'platforms')
 extra_datas = []
-for source, destination in (
+for _src, _dst in [
     ('win_icons', 'win_icons'),
+    ('Иван.png', '.'),
+    ('67_mylove.mp3', '.'),
     ('fatality.mp3', '.'),
-):
-    if os.path.exists(source):
-        extra_datas.append((source, destination))
+    ('музыка для фона', 'музыка для фона'),
+]:
+    if os.path.exists(_src):
+        extra_datas.append((_src, _dst))
+
+_runtime_hooks = [
+    _rh for _rh in ('rthooks/pyi_rthook_winpe.py',) if os.path.isfile(_rh)
+]
+_version_file = 'NoVir.version' if os.path.isfile('NoVir.version') else None
 if os.path.exists(platforms_dir):
     for f in os.listdir(platforms_dir):
         if f.endswith('.dll'):
@@ -129,11 +137,12 @@ a = Analysis(
         'PySide6.QtWidgets',
         'shiboken6',
         'explorer_tab',
+        'winre_assistant',
+        'groq',
     ],
     hookspath=[],
     hooksconfig={},
-    # virus_recovery.py configures the WinPE DLL and Qt paths before importing Qt.
-    runtime_hooks=[],
+    runtime_hooks=_runtime_hooks,
     excludes=[
         'PySide6.QtSql',
         'PySide6.QtQuick',
@@ -190,8 +199,9 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
+    version=_version_file,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='icon.ico' if os.path.isfile('icon.ico') else None,
+    icon=['icon.ico'],
 )

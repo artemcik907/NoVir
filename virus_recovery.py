@@ -4,6 +4,35 @@ import os
 import sys
 import time
 
+
+def _advance_autostart_recurrence(watches, observations, checked_at=None):
+    """Advance persisted watch states; unknown probes never imply removal."""
+    checked_at = checked_at or time.strftime("%Y-%m-%d %H:%M:%S")
+    updated = {}
+    returned = []
+    for item_id, raw_watch in dict(watches or {}).items():
+        if not isinstance(raw_watch, dict):
+            continue
+        watch = dict(raw_watch)
+        observation = (observations or {}).get(item_id)
+        watch["last_checked"] = checked_at
+        watch["probe_status"] = "unknown" if observation is None else "ok"
+        if observation is False:
+            if watch.get("state") in ("present", "returned"):
+                watch["state"] = "absent"
+                watch["absent_at"] = checked_at
+        elif observation is True:
+            if watch.get("state") == "absent":
+                watch["state"] = "returned"
+                watch["returned_at"] = checked_at
+                returned.append(watch)
+            elif watch.get("state") not in ("returned",):
+                watch["state"] = "present"
+                watch.pop("absent_at", None)
+        updated[str(item_id)] = watch
+    return updated, returned
+
+
 if __name__ == "__main__":
     sys.modules.setdefault("virus_recovery", sys.modules[__name__])
 
@@ -146,14 +175,10 @@ import base64
 from datetime import datetime
 from functools import lru_cache
 
-CURRENT_VERSION = "2.5.8"
+CURRENT_VERSION = "2.6"
 PROGRAM_WEBSITE_URL = "https://artemcik907.github.io"
 
 PSUTIL_AVAILABLE = False
-try:
-    import novir_native
-except ImportError:
-    pass
 try:
     import psutil
     PSUTIL_AVAILABLE = True
@@ -195,7 +220,7 @@ if GUI_MODE:
                                      QFileDialog, QMenu, QComboBox, QMessageBox,
                                      QDialog, QLineEdit, QTableWidget, QTableWidgetItem,
                                      QHeaderView, QTabWidget, QFrame, QCheckBox,
-                                     QTreeWidget, QTreeWidgetItem, QSlider,
+                                                              QTreeWidget, QTreeWidgetItem, QSlider, QSizePolicy,
                                      QGridLayout, QStackedWidget, QAbstractItemView, QStyle, QSplitter)
         from PySide6.QtCore import Qt, QThread, Signal, Slot, QEvent, QObject, QProcess, QPoint
         from PySide6.QtGui import (QClipboard, QCursor, QPixmap, QPainter, QPolygon,
@@ -974,6 +999,81 @@ class LanguageManager:
         'АНЛОКЕР': ('UNLOCKER', 'РОЗБЛОКУВАЛЬНИК', 'UNLOCKER', 'ODBLOKOWANIE', 'DÉBLOQUEUR'),
         'НАСТРОЙКИ': ('SETTINGS', 'НАЛАШТУВАННЯ', 'EINSTELLUNGEN', 'USTAWIENIA', 'PARAMÈTRES'),
         'УМНАЯ ДИАГНОСТИКА': ('SMART DIAGNOSTICS', 'РОЗУМНА ДІАГНОСТИКА', 'SMART DIAGNOSE', 'INTELIGENTNA DIAGNOSTYKA', 'DIAGNOSTIC INTELLIGENT'),
+        'ИИ-ПОМОЩНИК': ('AI ASSISTANT', 'ШІ-ПОМІЧНИК', 'KI-ASSISTENT', 'ASYSTENT AI', 'ASSISTANT IA'),
+        'Разобрать проблему Windows и предложить безопасные проверки': ('Analyze a Windows issue and suggest safe checks', 'Розібрати проблему Windows і запропонувати безпечні перевірки', 'Windows-Problem analysieren und sichere Prüfungen vorschlagen', 'Przeanalizuj problem z Windows i zaproponuj bezpieczne kontrole', 'Analyser un problème Windows et proposer des vérifications sûres'),
+        'NoVir — помощник WinRE': ('NoVir — WinRE Assistant', 'NoVir — помічник WinRE', 'NoVir — WinRE-Assistent', 'NoVir — asystent WinRE', 'NoVir — assistant WinRE'),
+        'ПОМОЩНИК ВОССТАНОВЛЕНИЯ WINDOWS': ('WINDOWS RECOVERY ASSISTANT', 'ПОМІЧНИК ВІДНОВЛЕННЯ WINDOWS', 'WINDOWS-WIEDERHERSTELLUNGSASSISTENT', 'ASYSTENT ODZYSKIWANIA WINDOWS', 'ASSISTANT DE RÉCUPÉRATION WINDOWS'),
+        'В Groq отправятся описание проблемы, выбранная модель и фиксированная инструкция помощнику. Результаты диагностики, файлы и данные Windows не отправляются. Ключ Groq встроен в NoVir в зашифрованном виде XROS и не показывается в интерфейсе.': ('The issue description, selected model, and fixed assistant instructions are sent to Groq. Diagnostic results, files, and Windows data are not sent. The Groq key is embedded in NoVir in XROS-encrypted form and is not shown in the interface.', 'До Groq надсилаються опис проблеми, вибрана модель і фіксована інструкція помічнику. Результати діагностики, файли та дані Windows не надсилаються. Ключ Groq вбудовано в NoVir у зашифрованому вигляді XROS, і він не показується в інтерфейсі.', 'Die Problembeschreibung, das ausgewählte Modell und feste Assistentenanweisungen werden an Groq gesendet. Diagnoseergebnisse, Dateien und Windows-Daten werden nicht gesendet. Der Groq-Schlüssel ist in NoVir XROS-verschlüsselt eingebettet und wird nicht in der Oberfläche angezeigt.', 'Do Groq wysyłane są opis problemu, wybrany model i stałe instrukcje asystenta. Wyniki diagnostyki, pliki i dane systemu Windows nie są wysyłane. Klucz Groq jest wbudowany w NoVir w postaci zaszyfrowanej XROS i nie jest pokazywany w interfejsie.', 'La description du problème, le modèle sélectionné et les instructions fixes de l’assistant sont envoyés à Groq. Les résultats du diagnostic, les fichiers et les données Windows ne sont pas envoyés. La clé Groq est intégrée à NoVir sous forme chiffrée XROS et n’est pas affichée dans l’interface.'),
+        'Встроенный ключ Groq (XROS) повреждён. Задайте переменную окружения GROQ_API_KEY до запуска NoVir.': ('The embedded Groq key (XROS) is damaged. Set the GROQ_API_KEY environment variable before launching NoVir.', 'Вбудований ключ Groq (XROS) пошкоджено. Задайте змінну середовища GROQ_API_KEY до запуску NoVir.', 'Der eingebettete Groq-Schlüssel (XROS) ist beschädigt. Legen Sie die Umgebungsvariable GROQ_API_KEY vor dem Start von NoVir fest.', 'Wbudowany klucz Groq (XROS) jest uszkodzony. Ustaw zmienną środowiskową GROQ_API_KEY przed uruchomieniem NoVir.', 'La clé Groq intégrée (XROS) est endommagée. Définissez la variable d’environnement GROQ_API_KEY avant de lancer NoVir.'),
+        'Установка Windows для локальных проверок:': ('Windows installation for local checks:', 'Інсталяція Windows для локальних перевірок:', 'Windows-Installation für lokale Prüfungen:', 'Instalacja systemu Windows do kontroli lokalnych:', 'Installation Windows pour les vérifications locales :'),
+        'Установка Windows не найдена': ('No Windows installation found', 'Інсталяцію Windows не знайдено', 'Keine Windows-Installation gefunden', 'Nie znaleziono instalacji systemu Windows', 'Aucune installation Windows trouvée'),
+        'Опишите, что произошло, какие ошибки видны и что вы уже пробовали. Не вводите пароли или секретные ключи.': ('Describe what happened, the visible errors, and what you have tried. Do not enter passwords or secret keys.', 'Опишіть, що сталося, які помилки видно та що ви вже пробували. Не вводьте паролі або секретні ключі.', 'Beschreiben Sie, was passiert ist, welche Fehler angezeigt werden und was Sie bereits versucht haben. Geben Sie keine Passwörter oder geheimen Schlüssel ein.', 'Opisz, co się stało, widoczne błędy i podjęte próby. Nie wpisuj haseł ani tajnych kluczy.', 'Décrivez ce qui s’est passé, les erreurs visibles et ce que vous avez essayé. Ne saisissez pas de mots de passe ni de clés secrètes.'),
+        'Здесь появится разбор проблемы и результат выбранной проверки.': ('The analysis and selected check results will appear here.', 'Тут з’явиться аналіз проблеми та результат вибраної перевірки.', 'Hier erscheinen die Analyse und das Ergebnis der ausgewählten Prüfung.', 'Tutaj pojawi się analiza problemu i wynik wybranej kontroli.', 'L’analyse et le résultat de la vérification sélectionnée apparaîtront ici.'),
+        'ВЫПОЛНИТЬ ВЫБРАННОЕ': ('RUN SELECTED ACTION', 'ВИКОНАТИ ВИБРАНУ ДІЮ', 'AUSGEWÄHLTE AKTION AUSFÜHREN', 'WYKONAJ WYBRANE DZIAŁANIE', 'EXÉCUTER L’ACTION SÉLECTIONNÉE'),
+        'ИНИЦИАЛИЗИРОВАТЬ СЕТЬ': ('INITIALIZE NETWORK', 'ІНІЦІАЛІЗУВАТИ МЕРЕЖУ', 'NETZWERK INITIALISIEREN', 'ZAINICJUJ SIEĆ', 'INITIALISER LE RÉSEAU'),
+        'Настроить сеть WinRE (драйверы и связь)': ('Set up WinRE network (drivers and connectivity)', 'Налаштувати мережу WinRE (драйвери й зв’язок)', 'WinRE-Netzwerk einrichten (Treiber und Verbindung)', 'Skonfiguruj sieć WinRE (sterowniki i połączenie)', 'Configurer le réseau WinRE (pilotes et connexion)'),
+        'ПОЛУЧИТЬ РАЗБОР': ('ANALYZE ISSUE', 'ОТРИМАТИ АНАЛІЗ', 'PROBLEM ANALYSIEREN', 'ANALIZUJ PROBLEM', 'ANALYSER LE PROBLÈME'),
+        'ЗАКРЫТЬ': ('CLOSE', 'ЗАКРИТИ', 'SCHLIESSEN', 'ZAMKNIJ', 'FERMER'),
+        'Инициализация сети': ('Network initialization', 'Ініціалізація мережі', 'Netzwerkinitialisierung', 'Inicjowanie sieci', 'Initialisation du réseau'),
+        'Настроить сеть WinRE? NoVir загрузит подходящие сетевые драйверы из установленной Windows, запустит сеть и проверит связь с Groq. Wi-Fi может потребовать заранее настроенного профиля.': ('Set up the WinRE network? NoVir will load matching network drivers from the installed Windows, start networking, and check the connection to Groq. Wi-Fi may require a preconfigured profile.', 'Налаштувати мережу WinRE? NoVir завантажить відповідні мережеві драйвери з установленої Windows, запустить мережу й перевірить зв’язок із Groq. Wi-Fi може вимагати заздалегідь налаштованого профілю.', 'WinRE-Netzwerk einrichten? NoVir lädt passende Netzwerktreiber aus dem installierten Windows, startet das Netzwerk und prüft die Verbindung zu Groq. WLAN erfordert möglicherweise ein vorkonfiguriertes Profil.', 'Skonfigurować sieć WinRE? NoVir wczyta odpowiednie sterowniki sieciowe z zainstalowanego systemu Windows, uruchomi sieć i sprawdzi połączenie z Groq. Wi-Fi może wymagać wcześniej skonfigurowanego profilu.', 'Configurer le réseau WinRE ? NoVir chargera les pilotes réseau adaptés depuis Windows installé, démarrera le réseau et vérifiera la connexion à Groq. Le Wi-Fi peut nécessiter un profil préconfiguré.'),
+        "ИИ-помощник: разбор проблемы и выполнение команд PowerShell/CMD от администратора": ("AI assistant: analyze issues and run PowerShell/CMD commands as administrator", "ШІ-помічник: розбір проблеми та виконання команд PowerShell/CMD від імені адміністратора", "KI-Assistent: Probleme analysieren und PowerShell-/CMD-Befehle als Administrator ausführen", "Asystent AI: analiza problemu i wykonywanie poleceń PowerShell/CMD jako administrator", "Assistant IA : analyser le problème et exécuter des commandes PowerShell/CMD en tant qu’administrateur"),
+        "ИИ АСИСТЕНТ": ("AI ASSISTANT", "ШІ-АСИСТЕНТ", "KI-ASSISTENT", "ASYSTENT AI", "ASSISTANT IA"),
+        "Опишите проблему и текст ошибки. Не вводите пароли.": ("Describe the problem and the error text. Do not enter passwords.", "Опишіть проблему та текст помилки. Не вводьте паролі.", "Beschreiben Sie das Problem und die Fehlermeldung. Geben Sie keine Passwörter ein.", "Opisz problem i treść błędu. Nie wpisuj haseł.", "Décrivez le problème et le message d’erreur. Ne saisissez pas de mots de passe."),
+        "Здесь появится разбор и результат команд.": ("The analysis and command results will appear here.", "Тут з’являться розбір і результат команд.", "Hier erscheinen die Analyse und die Befehsergebnisse.", "Tutaj pojawi się analiza i wyniki poleceń.", "L’analyse et le résultat des commandes apparaîtront ici."),
+        "Что чиним сегодня?": ("What are we fixing today?", "Що лагодимо сьогодні?", "Was reparieren wir heute?", "Co naprawiamy dzisiaj?", "Qu’est-ce qu’on répare aujourd’hui ?"),
+        "Новый чат": ("New chat", "Новий чат", "Neuer Chat", "Nowy czat", "Nouveau chat"),
+        "Восстановить загрузку": ("Restore boot", "Відновити завантаження", "Start wiederherstellen", "Przywróć rozruch", "Restaurer le démarrage"),
+        "Найду причину и починю загрузчик": ("Find the cause and repair the bootloader", "Знайду причину й полагоджу завантажувач", "Finde die Ursache und repariere den Bootloader", "Znajdę przyczynę i naprawię bootloader", "Trouver la cause et réparer le chargeur d’amorçage"),
+        "Windows не загружается. Найди причину и помоги восстановить загрузку.": ("Windows does not boot. Find the cause and help restore boot.", "Windows не завантажується. Знайди причину й допоможи відновити завантаження.", "Windows startet nicht. Finde die Ursache und hilf, den Start wiederherzustellen.", "Windows nie uruchamia się. Znajdź przyczynę i pomóż przywrócić rozruch.", "Windows ne démarre pas. Trouve la cause et aide à restaurer le démarrage."),
+        "Проверить диск и файлы": ("Check disk and files", "Перевірити диск і файли", "Datenträger und Dateien prüfen", "Sprawdź dysk i pliki", "Vérifier le disque et les fichiers"),
+        "CHKDSK, SFC и DISM без запуска Windows": ("CHKDSK, SFC and DISM without booting Windows", "CHKDSK, SFC і DISM без запуску Windows", "CHKDSK, SFC und DISM ohne Windows-Start", "CHKDSK, SFC i DISM bez uruchamiania Windows", "CHKDSK, SFC et DISM sans démarrer Windows"),
+        "Проверь диск и системные файлы Windows без запуска Windows. Предложи безопасные команды.": ("Check the disk and Windows system files without booting Windows. Suggest safe commands.", "Перевір диск і системні файли Windows без запуску Windows. Запропонуй безпечні команди.", "Prüfe Datenträger und Windows-Systemdateien ohne Windows-Start. Schlage sichere Befehle vor.", "Sprawdź dysk i pliki systemowe Windows bez uruchamiania Windows. Zaproponuj bezpieczne polecenia.", "Vérifie le disque et les fichiers système Windows sans démarrer Windows. Propose des commandes sûres."),
+        "Проверить автозапуск": ("Check startup", "Перевірити автозапуск", "Autostart prüfen", "Sprawdź autostart", "Vérifier le démarrage"),
+        "Покажу, что стартует вместе с Windows": ("Show what starts with Windows", "Покажу, що стартує разом із Windows", "Zeige, was mit Windows startet", "Pokażę, co startuje razem z Windows", "Montrer ce qui démarre avec Windows"),
+        "Проверь автозапуск Windows: покажи, что стартует вместе с системой, и предложи команды PowerShell или CMD.": ("Check Windows startup: show what starts with the system and suggest PowerShell or CMD commands.", "Перевір автозапуск Windows: покажи, що стартує разом із системою, і запропонуй команди PowerShell або CMD.", "Prüfe den Windows-Autostart: Zeige, was mit dem System startet, und schlage PowerShell- oder CMD-Befehle vor.", "Sprawdź autostart Windows: pokaż, co startuje razem z systemem, i zaproponuj polecenia PowerShell lub CMD.", "Vérifie le démarrage de Windows : montre ce qui démarre avec le système et propose des commandes PowerShell ou CMD."),
+        "Задачи и службы": ("Tasks and services", "Завдання та служби", "Aufgaben und Dienste", "Zadania i usługi", "Tâches et services"),
+        "Найду те, что запускают чужие программы": ("Find those that launch third-party programs", "Знайду ті, що запускають чужі програми", "Finde die, die fremde Programme starten", "Znajdę te, które uruchamiają obce programy", "Trouver celles qui lancent des programmes tiers"),
+        "Проверь задачи и службы Windows. Найди подозрительные задачи и службы, которые запускают чужие программы.": ("Check Windows tasks and services. Find suspicious tasks and services that launch third-party programs.", "Перевір завдання та служби Windows. Знайди підозрілі завдання й служби, які запускають чужі програми.", "Prüfe Windows-Aufgaben und -Dienste. Finde verdächtige Aufgaben und Dienste, die fremde Programme starten.", "Sprawdź zadania i usługi Windows. Znajdź podejrzane zadania i usługi, które uruchamiają obce programy.", "Vérifie les tâches et services Windows. Trouve les tâches et services suspects qui lancent des programmes tiers."),
+        "Разбор": ("Analyze", "Аналіз", "Analyse", "Analiza", "Analyse"),
+        "Сеть WinRE": ("WinRE network", "Мережа WinRE", "WinRE-Netzwerk", "Sieć WinRE", "Réseau WinRE"),
+        "Опишите проблему...": ("Describe the problem...", "Опишіть проблему...", "Beschreiben Sie das Problem...", "Opisz problem...", "Décrivez le problème..."),
+        "Введите команду PowerShell...": ("Enter a PowerShell command...", "Введіть команду PowerShell...", "PowerShell-Befehl eingeben...", "Wpisz polecenie PowerShell...", "Saisissez une commande PowerShell..."),
+        "Введите команду CMD...": ("Enter a CMD command...", "Введіть команду CMD...", "CMD-Befehl eingeben...", "Wpisz polecenie CMD...", "Saisissez une commande CMD..."),
+        "Отправить": ("Send", "Надіслати", "Senden", "Wyślij", "Envoyer"),
+        "Действия": ("Actions", "Дії", "Aktionen", "Działania", "Actions"),
+        "Команды": ("Commands", "Команди", "Befehle", "Polecenia", "Commandes"),
+        "Выполнить": ("Run", "Виконати", "Ausführen", "Wykonaj", "Exécuter"),
+        "Команда для выполнения...": ("Command to run...", "Команда для виконання...", "Auszuführender Befehl...", "Polecenie do wykonania...", "Commande à exécuter..."),
+        "ВЫПОЛНИТЬ (АДМИН)": ("RUN (ADMIN)", "ВИКОНАТИ (АДМІН)", "AUSFÜHREN (ADMIN)", "WYKONAJ (ADMIN)", "EXÉCUTER (ADMIN)"),
+        "КОМАНДЫ ПОМОЩНИКА:": ("ASSISTANT COMMANDS:", "КОМАНДИ ПОМІЧНИКА:", "ASSISTENTENBEFEHLE:", "POLECENIA ASYSTENTA:", "COMMANDES DE L’ASSISTANT :"),
+        "Команда": ("Command", "Команда", "Befehl", "Polecenie", "Commande"),
+        "Введите команду для выполнения.": ("Enter a command to run.", "Введіть команду для виконання.", "Geben Sie einen Befehl zum Ausführen ein.", "Wpisz polecenie do wykonania.", "Saisissez une commande à exécuter."),
+        "Выполнить команду в %s от имени администратора?": ("Run the command in %s as administrator?", "Виконати команду в %s від імені адміністратора?", "Befehl in %s als Administrator ausführen?", "Wykonać polecenie w %s jako administrator?", "Exécuter la commande dans %s en tant qu’administrateur ?"),
+        "Команда может изменить систему. Проверьте её перед запуском.": ("The command may change the system. Review it before running.", "Команда може змінити систему. Перевірте її перед запуском.", "Der Befehl kann das System verändern. Prüfen Sie ihn vor dem Ausführen.", "Polecenie może zmienić system. Sprawdź je przed uruchomieniem.", "La commande peut modifier le système. Vérifiez-la avant de l’exécuter."),
+        "Подтвердите команду": ("Confirm command", "Підтвердьте команду", "Befehl bestätigen", "Potwierdź polecenie", "Confirmer la commande"),
+        "Команда %s: ": ("Command %s: ", "Команда %s: ", "Befehl %s: ", "Polecenie %s: ", "Commande %s : "),
+        "РЕЗУЛЬТАТ КОМАНДЫ:": ("COMMAND RESULT:", "РЕЗУЛЬТАТ КОМАНДИ:", "BEFEHLSERGEBNIS:", "WYNIK POLECENIA:", "RÉSULTAT DE LA COMMANDE :"),
+        'Подтвердите действие': ('Confirm action', 'Підтвердьте дію', 'Aktion bestätigen', 'Potwierdź działanie', 'Confirmer l’action'),
+        'Выполняется…': ('Working…', 'Виконується…', 'Wird ausgeführt…', 'Wykonywanie…', 'En cours…'),
+        'ОШИБКА: ': ('ERROR: ', 'ПОМИЛКА: ', 'FEHLER: ', 'BŁĄD: ', 'ERREUR : '),
+        'Неизвестная ошибка': ('Unknown error', 'Невідома помилка', 'Unbekannter Fehler', 'Nieznany błąd', 'Erreur inconnue'),
+        'РАЗБОР:': ('ANALYSIS:', 'АНАЛІЗ:', 'ANALYSE:', 'ANALIZA:', 'ANALYSE :'),
+        'Уточнение: ': ('Question: ', 'Уточнення: ', 'Rückfrage: ', 'Pytanie: ', 'Question : '),
+        'Разрешённых действий не предложено. Используйте обычные средства восстановления Windows.': ('No supported action was suggested. Use the built-in Windows recovery tools.', 'Не запропоновано підтримуваних дій. Скористайтеся вбудованими засобами відновлення Windows.', 'Es wurde keine unterstützte Aktion vorgeschlagen. Verwenden Sie die integrierten Windows-Wiederherstellungstools.', 'Nie zaproponowano obsługiwanej czynności. Użyj wbudowanych narzędzi odzyskiwania systemu Windows.', 'Aucune action prise en charge n’a été proposée. Utilisez les outils de récupération intégrés à Windows.'),
+        'ЗАВЕРШЕНО:': ('COMPLETED:', 'ЗАВЕРШЕНО:', 'ABGESCHLOSSEN:', 'ZAKOŃCZONO:', 'TERMINÉ :'),
+        'НЕ УДАЛОСЬ:': ('FAILED:', 'НЕ ВДАЛОСЯ:', 'FEHLGESCHLAGEN:', 'NIE POWIODŁO SIĘ:', 'ÉCHEC :'),
+        'Нужен API key': ('API key required', 'Потрібен API key', 'API-Schlüssel erforderlich', 'Wymagany klucz API', 'Clé API requise'),
+        'Опишите проблему': ('Describe the issue', 'Опишіть проблему', 'Problem beschreiben', 'Opisz problem', 'Décrire le problème'),
+        'Добавьте описание длиной не менее 5 символов.': ('Enter a description of at least 5 characters.', 'Додайте опис щонайменше з 5 символів.', 'Geben Sie eine Beschreibung mit mindestens 5 Zeichen ein.', 'Wpisz opis o długości co najmniej 5 znaków.', 'Saisissez une description d’au moins 5 caractères.'),
+        'Windows не найдена': ('Windows not found', 'Windows не знайдено', 'Windows nicht gefunden', 'Nie znaleziono systemu Windows', 'Windows introuvable'),
+        'Выберите найденную установку Windows.': ('Select a detected Windows installation.', 'Виберіть знайдену інсталяцію Windows.', 'Wählen Sie eine gefundene Windows-Installation aus.', 'Wybierz wykrytą instalację systemu Windows.', 'Sélectionnez une installation Windows détectée.'),
+        'Действие: ': ('Action: ', 'Дія: ', 'Aktion: ', 'Działanie: ', 'Action : '),
+        'Инициализировать сеть WinPE': ('Initialize WinPE network', 'Ініціалізувати мережу WinPE', 'WinPE-Netzwerk initialisieren', 'Zainicjuj sieć WinPE', 'Initialiser le réseau WinPE'),
+        'Настроить сеть WinRE (драйверы и связь)': ('Set up WinRE network (drivers and connectivity)', 'Налаштувати мережу WinRE (драйвери й зв’язок)', 'WinRE-Netzwerk einrichten (Treiber und Verbindung)', 'Skonfiguruj sieć WinRE (sterowniki i połączenie)', 'Configurer le réseau WinRE (pilotes et connexion)'),
+        'Проверить файлы установки Windows': ('Inspect Windows installation files', 'Перевірити файли інсталяції Windows', 'Windows-Installationsdateien prüfen', 'Sprawdź pliki instalacyjne systemu Windows', 'Vérifier les fichiers d’installation Windows'),
+        'Проверить диск без исправлений': ('Check disk without repairs', 'Перевірити диск без виправлень', 'Datenträger ohne Reparaturen prüfen', 'Sprawdź dysk bez napraw', 'Vérifier le disque sans réparation'),
+        'Проверить системные файлы офлайн': ('Verify offline system files', 'Перевірити системні файли офлайн', 'Offline-Systemdateien überprüfen', 'Sprawdź pliki systemowe offline', 'Vérifier les fichiers système hors ligne'),
+        'Исправить системные файлы офлайн': ('Repair offline system files', 'Виправити системні файли офлайн', 'Offline-Systemdateien reparieren', 'Napraw pliki systemowe offline', 'Réparer les fichiers système hors ligne'),
         'БЭКАПЫ': ('BACKUPS', 'БЕКАПИ', 'BACKUPS', 'KOPIE ZAPASOWE', 'SAUVEGARDES'),
         'ПОДДЕРЖАТЬ АВТОРА': ('SUPPORT THE AUTHOR', 'ПІДТРИМАТИ АВТОРА', 'UNTERSTÜTZEN SIE DEN AUTOR', 'WSPIERAJ AUTORA', "SOUTENEZ L'AUTEUR"),
         'Менеджер Резервных Копий (Backup)': ('Backup Manager', 'Менеджер Резервних Копій (Backup)', 'Backup-Manager', 'Menedżer kopii zapasowych', 'Gestionnaire de sauvegardes'),
@@ -1012,7 +1112,6 @@ class LanguageManager:
         'Только анализ': ('Analyze only', 'Лише аналіз', 'Nur analysieren', 'Tylko analiza', 'Analyse uniquement'),
         'Предложить план с ИИ': ('Suggest an AI plan', 'Запропонувати план ШІ', 'KI-Plan vorschlagen', 'Zaproponuj plan AI', 'Proposer un plan IA'),
         'План восстановления': ('Recovery plan', 'План відновлення', 'Wiederherstellungsplan', 'Plan odzyskiwania', 'Plan de récupération'),
-        'ИИ-помощник временно в разработке: нашли много критических ошибок и исправляем их. Извиняемся за неудобства! В качестве компенсации держите виртуальную печеньку :)': ('The AI assistant is temporarily under development while we fix several critical bugs. Sorry for the inconvenience! Please accept this virtual cookie as compensation :)', 'ШІ-помічник тимчасово в розробці: ми знайшли багато критичних помилок і виправляємо їх. Перепрошуємо за незручності! Прийміть віртуальне печиво як компенсацію :)', 'Der KI-Assistent wird vorübergehend überarbeitet, während wir kritische Fehler beheben. Entschuldigung für die Unannehmlichkeiten! Als kleine Entschädigung gibt es einen virtuellen Keks :)', 'Asystent AI jest tymczasowo w przygotowaniu, naprawiamy krytyczne błędy. Przepraszamy za niedogodności! W ramach rekompensaty przesyłamy wirtualne ciasteczko :)', 'L’assistant IA est temporairement en développement pendant que nous corrigeons des bugs critiques. Désolé pour le désagrément ! Voici un cookie virtuel en compensation :)'),
         'Подготовить исправление': ('Prepare a repair', 'Підготувати виправлення', 'Reparatur vorbereiten', 'Przygotuj naprawę', 'Préparer une réparation'),
         'План': ('Plan', 'План', 'Plan', 'Plan', 'Plan'),
         'Отчёт': ('Report', 'Звіт', 'Bericht', 'Raport', 'Rapport'),
@@ -1188,6 +1287,15 @@ class LanguageManager:
         'Анализ файла': ('Analyze file', 'Аналіз файлу', 'Dateianalyse', 'Analiza plików', 'Analyse de fichiers'),
         'Разблокировать (Убить процессы)': ('Unlock (end processes)', 'Розблокувати (завершити процеси)', 'Entsperren (Prozesse töten)', 'Odblokuj (zakończ procesy)', 'Débloquer (Tuer les processus)'),
         'Уничтожить (Убить + Удалить файл)': ('Destroy (end + delete file)', 'Знищити (завершити + видалити файл)', 'Zerstören (Datei töten + löschen)', 'Zniszcz (Zabij + Usuń plik)', 'Détruire (Tuer + Supprimer le fichier)'),
+        'Разблокировка файлов и папок (Unlocker)': ('File & Folder Unlocker', 'Розблокування файлів і папок (Unlocker)', 'Dateien und Ordner entsperren (Unlocker)', 'Odblokowywanie plików i folderów (Unlocker)', 'Déverrouillage de fichiers et dossiers (Unlocker)'),
+        'Выберите заблокированный файл или папку. Программа найдет процессы, которые удерживают объект, и позволит их завершить.': ('Select a locked file or folder. The app will find the processes holding it and let you end them.', 'Виберіть заблокований файл або папку. Програма знайде процеси, які їх утримують, і дозволить їх завершити.', 'Wählen Sie eine gesperrte Datei oder einen Ordner aus. Das Programm findet die Prozesse, die sie festhalten, und ermöglicht deren Beendigung.', 'Wybierz zablokowany plik lub folder. Program znajdzie procesy, które go blokują, i umożliwi ich zakończenie.', 'Sélectionnez un fichier ou un dossier verrouillé. Le programme trouvera les processus qui le retiennent et permettra de les terminer.'),
+        'Путь к файлу или папке...': ('Path to file or folder...', 'Шлях до файлу або папки...', 'Pfad zu Datei oder Ordner...', 'Ścieżka do pliku lub folderu...', 'Chemin du fichier ou du dossier...'),
+        'Файл...': ('File...', 'Файл...', 'Datei...', 'Plik...', 'Fichier...'),
+        'Папка...': ('Folder...', 'Папка...', 'Ordner...', 'Folder...', 'Dossier...'),
+        'Выбрать файл': ('Choose file', 'Вибрати файл', 'Datei auswählen', 'Wybierz plik', 'Choisir un fichier'),
+        'Выбрать папку': ('Choose folder', 'Вибрати папку', 'Ordner auswählen', 'Wybierz folder', 'Choisir un dossier'),
+        'Анализ файла или папки': ('Analyze file or folder', 'Аналіз файлу або папки', 'Datei- oder Ordneranalyse', 'Analiza pliku lub folderu', 'Analyse du fichier ou du dossier'),
+        'Уничтожить (Убить + Удалить)': ('Destroy (end + delete)', 'Знищити (завершити + видалити)', 'Zerstören (Beenden + Löschen)', 'Zniszcz (zabij + usuń)', 'Détruire (tuer + supprimer)'),
         'Выберите файл:': ('Select a file:', 'Виберіть файл:', 'Datei auswählen:', 'Wybierz plik:', 'Sélectionnez le fichier\xa0:'),
         'Папка автозагрузки:': ('Startup folder:', 'Папка автозапуску:', 'Startordner:', 'Folder startowy:', 'Dossier de démarrage\xa0:'),
         'Путь к программе:': ('Program path:', 'Шлях до програми:', 'Pfad zum Programm:', 'Ścieżka do programu:', "Chemin d'accès au programme\xa0:"),
@@ -1292,8 +1400,19 @@ class LanguageManager:
         'Служба остановлена': ('Service stopped', 'Службу зупинено', 'Der Dienst wurde gestoppt', 'Usługa zatrzymana', 'Service arrêté'),
         'Служба перезапущена': ('Service restarted', 'Службу перезапущено', 'Dienst neu gestartet', 'Usługa została uruchomiona ponownie', 'Service redémarré'),
         'Укажите правильный путь к существующему файлу.': ('Provide a valid path to an existing file.', 'Укажіть правильний шлях до наявного файлу.', 'Geben Sie den korrekten Pfad zur vorhandenen Datei an.', 'Podaj poprawną ścieżkę do istniejącego pliku.', 'Fournissez le chemin correct vers le fichier existant.'),
+        'Укажите правильный путь к существующему файлу или папке.': ('Provide a valid path to an existing file or folder.', 'Укажіть правильний шлях до наявного файлу або папки.', 'Geben Sie den korrekten Pfad zu einer vorhandenen Datei oder einem Ordner an.', 'Podaj poprawną ścieżkę do istniejącego pliku lub folderu.', 'Fournissez le chemin correct vers un fichier ou un dossier existant.'),
+        'Нельзя анализировать корень диска. Выберите папку.': ('The drive root cannot be analyzed. Select a folder.', 'Не можна аналізувати корінь диска. Виберіть папку.', 'Das Laufwerksstammverzeichnis kann nicht analysiert werden. Wählen Sie einen Ordner aus.', 'Nie można analizować katalogu głównego dysku. Wybierz folder.', 'Impossible d’analyser la racine du lecteur. Sélectionnez un dossier.'),
+        'Нельзя анализировать защищённую системную папку. Выберите папку внутри неё.': ('A protected system folder cannot be analyzed. Select a folder inside it.', 'Не можна аналізувати захищену системну папку. Виберіть папку всередині неї.', 'Ein geschützter Systemordner kann nicht analysiert werden. Wählen Sie einen Ordner darin aus.', 'Nie można analizować chronionego folderu systemowego. Wybierz folder wewnątrz niego.', 'Impossible d’analyser un dossier système protégé. Sélectionnez un dossier à l’intérieur.'),
+        'Нельзя анализировать защищённую системную папку. Выберите файл внутри неё или другую папку.': ('A protected system folder cannot be analyzed. Select a file inside it or another folder.', 'Не можна аналізувати захищену системну папку. Виберіть файл у ній або іншу папку.', 'Ein geschützter Systemordner kann nicht analysiert werden. Wählen Sie eine Datei darin oder einen anderen Ordner aus.', 'Nie można analizować chronionego folderu systemowego. Wybierz plik wewnątrz niego lub inny folder.', 'Impossible d’analyser un dossier système protégé. Sélectionnez un fichier à l’intérieur ou un autre dossier.'),
+        'Файл находится в защищённой папке. Продолжить анализ?': ('The file is inside a protected folder. Continue analysis?', 'Файл розташований у захищеній папці. Продовжити аналіз?', 'Die Datei befindet sich in einem geschützten Ordner. Analyse fortsetzen?', 'Plik znajduje się w chronionym folderze. Kontynuować analizę?', 'Le fichier se trouve dans un dossier protégé. Continuer l’analyse ?'),
         'Не найдено процессов, блокирующих этот файл.\n(Возможно, он не заблокирован или заблокирован ядром).': ('No processes locking this file were found.\n(It may be unlocked or locked by the kernel.)', 'Не знайдено процесів, які блокують цей файл.\n(Можливо, він не заблокований або заблокований ядром.)', 'Es wurden keine Prozesse gefunden, die diese Datei sperren.\n(Es darf nicht vom Kernel blockiert oder blockiert werden).', 'Nie znaleziono procesów blokujących ten plik.\n(Nie może być blokowany ani blokowany przez jądro).', "Aucun processus n'a été trouvé pour verrouiller ce fichier.\n(Il ne peut pas être bloqué ou bloqué par le noyau)."),
+        'Не найдено процессов, блокирующих этот файл или папку.\n(Возможно, объект не заблокирован или заблокирован ядром).': ('No processes locking this file or folder were found.\n(It may be unlocked or locked by the kernel.)', 'Не знайдено процесів, які блокують цей файл або папку.\n(Можливо, об’єкт не заблокований або заблокований ядром).', 'Es wurden keine Prozesse gefunden, die diese Datei oder diesen Ordner sperren.\n(Möglicherweise ist das Objekt nicht gesperrt oder wird vom Kernel gesperrt).', 'Nie znaleziono procesów blokujących ten plik lub folder.\n(Możliwe, że obiekt nie jest zablokowany lub jest blokowany przez jądro).', "Aucun processus n'a été trouvé pour verrouiller ce fichier ou ce dossier.\n(Il peut être non verrouillé ou verrouillé par le noyau)."),
         'Сначала проведите анализ файла.': ('Analyze the file first.', 'Спочатку проаналізуйте файл.', 'Analysieren Sie zunächst die Datei.', 'Najpierw przeanalizuj plik.', 'Analysez d’abord le fichier.'),
+        'Сначала проведите анализ файла или папки.': ('Analyze the file or folder first.', 'Спочатку проаналізуйте файл або папку.', 'Analysieren Sie zunächst die Datei oder den Ordner.', 'Najpierw przeanalizuj plik lub folder.', 'Analysez d’abord le fichier ou le dossier.'),
+        'Путь изменился. Проведите анализ заново.': ('The path has changed. Analyze it again.', 'Шлях змінився. Проведіть аналіз заново.', 'Der Pfad hat sich geändert. Analysieren Sie ihn erneut.', 'Ścieżka uległa zmianie. Przeprowadź analizę ponownie.', 'Le chemin a changé. Relancez l’analyse.'),
+        'Папка успешно удалена.': ('Folder deleted successfully.', 'Папку успішно видалено.', 'Ordner erfolgreich gelöscht.', 'Folder został pomyślnie usunięty.', 'Dossier supprimé avec succès.'),
+        'Не удалось удалить папку:': ('Could not delete the folder:', 'Не вдалося видалити папку:', 'Ordner konnte nicht gelöscht werden:', 'Nie udało się usunąć folderu:', 'Impossible de supprimer le dossier :'),
+        'Файл успешно удален.': ('File deleted successfully.', 'Файл успішно видалено.', 'Datei erfolgreich gelöscht.', 'Plik został pomyślnie usunięty.', 'Fichier supprimé avec succès.'),
         'Файл успешно удален!': ('File deleted successfully!', 'Файл успішно видалено!', 'Die Datei wurde erfolgreich gelöscht!', 'Plik został pomyślnie usunięty!', 'Le fichier a été supprimé avec succès !'),
         'Рабочий стол и панель задач на секунду исчезнут.\nПерезапустить explorer.exe?': ('The desktop and taskbar will disappear briefly.\nRestart explorer.exe?', 'Робочий стіл і панель завдань на мить зникнуть.\nПерезапустити explorer.exe?', 'Der Desktop und die Taskleiste verschwinden für eine Sekunde.\nexplorer.exe neu starten?', 'Pulpit i pasek zadań znikną na sekundę.\nZrestartować program Explorer.exe?', 'Le bureau et la barre des tâches disparaîtront pendant une seconde.\nRedémarrer explorer.exe ?'),
         'Explorer перезапущен!': ('Explorer restarted!', 'Провідник перезапущено!', 'Explorer wurde neu gestartet!', 'Eksplorator został ponownie uruchomiony!', 'Explorer a été relancé\xa0!'),
@@ -1715,6 +1834,7 @@ class LanguageManager:
         'Неизвестная ошибка.': ('Unknown error.', 'Невідома помилка.', 'Unbekannter Fehler.', 'Nieznany błąd.', 'Erreur inconnue.'),
         'Неизвестный результат операции.': ('Unknown operation result.', 'Невідомий результат операції.', 'Unbekanntes Vorgangsergebnis.', 'Nieznany wynik operacji.', 'Résultat de l’opération inconnu.'),
         'ПОДРОБНОСТИ': ('DETAILS', 'ПОДРОБИЦІ', 'DETAILS', 'SZCZEGÓŁY', 'DÉTAILS'),
+        'ПРОДОЛЖИТЬ': ('CONTINUE', 'ПРОДОВЖИТИ', 'FORTSETZEN', 'KONTYNUUJ', 'CONTINUER'),
         'ПОЗЖЕ': ('LATER', 'ПІЗНІШЕ', 'SPÄTER', 'PÓŹNIEJ', 'PLUS TARD'),
         'ПЕРЕЗАГРУЗИТЬ': ('RESTART', 'ПЕРЕЗАВАНТАЖИТИ', 'NEU STARTEN', 'URUCHOM PONOWNIE', 'REDÉMARRER'),
         'Встройка выполняется из обычной Windows, а не из WinRE.': ('Embedding is performed from normal Windows, not from WinRE.', 'Вбудовування виконується зі звичайної Windows, а не з WinRE.', 'Das Einbetten erfolgt aus dem normalen Windows, nicht aus WinRE.', 'Osadzanie wykonuje się ze zwykłego systemu Windows, a nie z WinRE.', 'L’intégration s’effectue depuis Windows normal, pas depuis WinRE.'),
@@ -1746,6 +1866,139 @@ class LanguageManager:
         'Удаление пункта меню «NoVir Recovery»…': ('Removing the “NoVir Recovery” menu item…', 'Видалення пункту меню «NoVir Recovery»…', 'Menüeintrag „NoVir Recovery“ wird entfernt…', 'Usuwanie pozycji menu „NoVir Recovery”…', 'Suppression de l’entrée « NoVir Recovery »…'),
         'Восстановление настроек меню загрузки…': ('Restoring boot menu settings…', 'Відновлення налаштувань меню завантаження…', 'Startmenüeinstellungen werden wiederhergestellt…', 'Przywracanie ustawień menu rozruchu…', 'Restauration des paramètres du menu de démarrage…'),
         'Удаление настроек интеграции…': ('Removing integration settings…', 'Видалення налаштувань інтеграції…', 'Integrationseinstellungen werden entfernt…', 'Usuwanie ustawień integracji…', 'Suppression des paramètres d’intégration…'),
+        'Архивный': ('Archive', 'Архівний', 'Archiv', 'Archiwalny', 'Archive'),
+        'Атрибуты:': ('Attributes:', 'Атрибути:', 'Attribute:', 'Atrybuty:', 'Attributs :'),
+        'байт': ('bytes', 'байт', 'Bytes', 'bajtów', 'octets'),
+        'Без блокирующих процессов:': ('Without locking processes:', 'Без блокуючих процесів:', 'Ohne blockierende Prozesse:', 'Bez blokujących procesów:', 'Sans processus bloquant :'),
+        'Безвозвратно очистить журнал операций?': ('Permanently clear the operation log?', 'Безповоротно очистити журнал операцій?', 'Das Operationsprotokoll endgültig leeren?', 'Trwale wyczyścić dziennik operacji?', 'Vider définitivement le journal des opérations ?'),
+        'Безвозвратно удалить резервную копию?': ('Permanently delete this backup?', 'Безповоротно видалити резервну копію?', 'Diese Sicherung endgültig löschen?', 'Trwale usunąć tę kopię zapasową?', 'Supprimer définitivement cette sauvegarde ?'),
+        'Блокирующих процессов не найдено.': ('No locking processes found.', 'Блокуючих процесів не знайдено.', 'Keine blockierenden Prozesse gefunden.', 'Nie znaleziono blokujących procesów.', 'Aucun processus bloquant trouvé.'),
+        'Блокирующих процессов не найдено:': ('No locking processes found:', 'Блокуючих процесів не знайдено:', 'Keine blockierenden Prozesse gefunden:', 'Nie znaleziono blokujących procesów:', 'Aucun processus bloquant trouvé :'),
+        'Будут убиты PIDs:': ('PIDs to terminate:', 'Будуть завершені PID:', 'Zu beendende PIDs:', 'PID do zakończenia:', 'PID à terminer :'),
+        'Буфер обмена': ('Clipboard', 'Буфер обміну', 'Zwischenablage', 'Schowek', 'Presse-papiers'),
+        'Буфер обмена пуст или не содержит файлов.': ('The clipboard is empty or contains no files.', 'Буфер обміну порожній або не містить файлів.', 'Die Zwischenablage ist leer oder enthält keine Dateien.', 'Schowek jest pusty lub nie zawiera plików.', 'Le presse-papiers est vide ou ne contient aucun fichier.'),
+        'Бэкап применён. Необходима перезагрузка.': ('Backup applied. A reboot is required.', 'Бекап застосовано. Потрібне перезавантаження.', 'Sicherung angewendet. Ein Neustart ist erforderlich.', 'Kopia zapasowa zastosowana. Wymagany jest restart.', 'Sauvegarde appliquée. Un redémarrage est requis.'),
+        'Бэкап создан частично': ('Backup created partially', 'Бекап створено частково', 'Sicherung teilweise erstellt', 'Kopia zapasowa utworzona częściowo', 'Sauvegarde créée partiellement'),
+        'Бэкап успешно создан!': ('Backup created successfully!', 'Бекап успішно створено!', 'Sicherung erfolgreich erstellt!', 'Kopia zapasowa utworzona pomyślnie!', 'Sauvegarde créée avec succès !'),
+        'В подпапках': ('In subfolders', 'У підпапках', 'In Unterordnern', 'W podfolderach', 'Dans les sous-dossiers'),
+        'ВНИМАНИЕ: объект находится внутри защищённой системной области Windows!': ('WARNING: this object is inside a protected Windows system area!', 'УВАГА: об’єкт знаходиться всередині захищеної системної області Windows!', 'WARNUNG: Das Objekt befindet sich in einem geschützten Windows-Systembereich!', 'UWAGA: obiekt znajduje się w chronionym obszarze systemowym Windows!', 'ATTENTION : cet objet se trouve dans une zone système Windows protégée !'),
+        'Внимание: удаление безвозвратно, файл или папка будут уничтожены.': ('Warning: deletion is permanent; the file or folder will be destroyed.', 'Увага: видалення безповоротне, файл або папку буде знищено.', 'Warnung: Das Löschen ist endgültig; Datei oder Ordner wird zerstört.', 'Uwaga: usuwanie jest trwałe; plik lub folder zostanie zniszczony.', 'Attention : la suppression est définitive ; le fichier ou dossier sera détruit.'),
+        'Восстановление завершено.': ('Recovery finished.', 'Відновлення завершено.', 'Wiederherstellung abgeschlossen.', 'Przywracanie zakończone.', 'Restauration terminée.'),
+        'Все найденные блокирующие процессы являются защищёнными системными процессами.': ('All locking processes found are protected system processes.', 'Усі знайдені блокуючі процеси є захищеними системними процесами.', 'Alle gefundenen blockierenden Prozesse sind geschützte Systemprozesse.', 'Wszystkie znalezione blokujące procesy są chronionymi procesami systemowymi.', 'Tous les processus bloquants trouvés sont des processus système protégés.'),
+        'Вставить': ('Paste', 'Вставити', 'Einfügen', 'Wklej', 'Coller'),
+        'Вставка': ('Paste', 'Вставка', 'Einfügen', 'Wklejanie', 'Collage'),
+        'Вы действительно хотите отменить': ('Do you really want to undo', 'Ви дійсно хочете скасувати', 'Möchten Sie wirklich rückgängig machen:', 'Czy na pewno chcesz cofnąć', 'Voulez-vous vraiment annuler'),
+        'Вы пытаетесь сменить владельца у защищённого системного объекта:\n': ('You are trying to take ownership of a protected system object:\n', 'Ви намагаєтеся змінити власника захищеного системного об’єкта:\n', 'Sie versuchen, den Besitz eines geschützten Systemobjekts zu übernehmen:\n', 'Próbujesz przejąć własność chronionego obiektu systemowego:\n', 'Vous essayez de devenir propriétaire d’un objet système protégé :\n'),
+        'Вы уверены, что хотите применить этот бэкап?\nПеред восстановлением будет создана точка отката (резервная копия текущего состояния).\nЭто перезапишет сохранённые разделы реестра!': ('Are you sure you want to apply this backup?\nA rollback backup of the current state will be created first.\nThis will overwrite the saved registry hives!', 'Ви впевнені, що хочете застосувати цей бекап?\nПеред відновленням буде створено точку відкату (резервну копію поточного стану).\nЦе перезапише збережені розділи реєстру!', 'Möchten Sie diese Sicherung wirklich anwenden?\nZuvor wird eine Rollback-Sicherung des aktuellen Zustands erstellt.\nDadurch werden die gespeicherten Registrierungszweige überschrieben!', 'Czy na pewno chcesz zastosować tę kopię zapasową?\nNajpierw zostanie utworzona kopia wycofania bieżącego stanu.\nTo nadpisze zapisane gałęzie rejestru!', 'Voulez-vous vraiment appliquer cette sauvegarde ?\nUne sauvegarde de retour arrière de l’état actuel sera créée d’abord.\nCela écrasera les ruches de registre enregistrées !'),
+        'Выберите заблокированную папку': ('Select a locked folder', 'Виберіть заблоковану папку', 'Gesperrten Ordner auswählen', 'Wybierz zablokowany folder', 'Sélectionnez un dossier verrouillé'),
+        'Выберите заблокированный файл или файлы': ('Select locked file(s)', 'Виберіть заблокований файл або файли', 'Gesperrte Datei(en) auswählen', 'Wybierz zablokowany plik lub pliki', 'Sélectionnez un ou plusieurs fichiers verrouillés'),
+        'Выберите объект в списке выше для анализа.': ('Select an object in the list above to analyze.', 'Виберіть об’єкт у списку вище для аналізу.', 'Wählen Sie oben ein Objekt zur Analyse aus.', 'Wybierz obiekt na powyższej liście do analizy.', 'Sélectionnez un objet dans la liste ci-dessus pour l’analyser.'),
+        'Выберите папку назначения': ('Select destination folder', 'Виберіть папку призначення', 'Zielordner auswählen', 'Wybierz folder docelowy', 'Sélectionnez le dossier de destination'),
+        'Выбрано объектов:': ('Objects selected:', 'Вибрано об’єктів:', 'Ausgewählte Objekte:', 'Wybrane obiekty:', 'Objets sélectionnés :'),
+        'Вырезано:': ('Cut:', 'Вирізано:', 'Ausgeschnitten:', 'Wycięto:', 'Coupé :'),
+        'Вырезать': ('Cut', 'Вирізати', 'Ausschneiden', 'Wytnij', 'Couper'),
+        'Действие:': ('Action:', 'Дія:', 'Aktion:', 'Działanie:', 'Action :'),
+        'Дождитесь завершения текущей операции.': ('Wait for the current operation to finish.', 'Дочекайтеся завершення поточної операції.', 'Warten Sie, bis der aktuelle Vorgang abgeschlossen ist.', 'Poczekaj na zakończenie bieżącej operacji.', 'Attendez la fin de l’opération en cours.'),
+        'Если объект всё равно недоступен, попробуйте «Стать владельцем».': ('If the object is still inaccessible, try “Take Ownership”.', 'Якщо об’єкт усе одно недоступний, спробуйте «Стати власником».', 'Wenn das Objekt weiterhin nicht zugänglich ist, versuchen Sie „Besitz übernehmen“.', 'Jeśli obiekt nadal jest niedostępny, spróbuj „Przejmij własność”.', 'Si l’objet reste inaccessible, essayez « Devenir propriétaire ».'),
+        'Журнал операций (Audit Log)': ('Operation Log (Audit Log)', 'Журнал операцій (Audit Log)', 'Operationsprotokoll (Audit Log)', 'Dziennik operacji (Audit Log)', 'Journal des opérations (Audit Log)'),
+        'Журнал пуст или еще не создан.': ('The log is empty or has not been created yet.', 'Журнал порожній або ще не створений.', 'Das Protokoll ist leer oder wurde noch nicht erstellt.', 'Dziennik jest pusty lub nie został jeszcze utworzony.', 'Le journal est vide ou n’a pas encore été créé.'),
+        'Завершено процессов:': ('Processes terminated:', 'Завершено процесів:', 'Beendete Prozesse:', 'Zakończone procesy:', 'Processus terminés :'),
+        'Завершить выбранные процессы и безвозвратно удалить папку?': ('Terminate selected processes and permanently delete the folder?', 'Завершити вибрані процеси та безповоротно видалити папку?', 'Ausgewählte Prozesse beenden und den Ordner endgültig löschen?', 'Zakończyć wybrane procesy i trwale usunąć folder?', 'Terminer les processus sélectionnés et supprimer définitivement le dossier ?'),
+        'Завершить выбранные процессы и безвозвратно удалить файл?': ('Terminate selected processes and permanently delete the file?', 'Завершити вибрані процеси та безповоротно видалити файл?', 'Ausgewählte Prozesse beenden und die Datei endgültig löschen?', 'Zakończyć wybrane procesy i trwale usunąć plik?', 'Terminer les processus sélectionnés et supprimer définitivement le fichier ?'),
+        'Завершить выбранные процессы?': ('Terminate selected processes?', 'Завершити вибрані процеси?', 'Ausgewählte Prozesse beenden?', 'Zakończyć wybrane procesy?', 'Terminer les processus sélectionnés ?'),
+        'Завершить процессы, блокирующие выбранные объекты?': ('Terminate processes locking the selected objects?', 'Завершити процеси, що блокують вибрані об’єкти?', 'Prozesse beenden, die die ausgewählten Objekte sperren?', 'Zakończyć procesy blokujące wybrane obiekty?', 'Terminer les processus qui verrouillent les objets sélectionnés ?'),
+        'Защищён': ('Protected', 'Захищений', 'Geschützt', 'Chroniony', 'Protégé'),
+        'Защищённые папки пропущены:': ('Protected folders skipped:', 'Захищені папки пропущено:', 'Geschützte Ordner übersprungen:', 'Pominięto chronione foldery:', 'Dossiers protégés ignorés :'),
+        'Защищённые системные папки пропущены:': ('Protected system folders skipped:', 'Захищені системні папки пропущено:', 'Geschützte Systemordner übersprungen:', 'Pominięto chronione foldery systemowe:', 'Dossiers système protégés ignorés :'),
+        'защищены, будут пропущены': ('protected, will be skipped', 'захищені, буде пропущено', 'geschützt, wird übersprungen', 'chronione, zostaną pominięte', 'protégés, seront ignorés'),
+        'Изменён:': ('Modified:', 'Змінено:', 'Geändert:', 'Zmodyfikowano:', 'Modifié :'),
+        'Имя папки:': ('Folder name:', 'Ім’я папки:', 'Ordnername:', 'Nazwa folderu:', 'Nom du dossier :'),
+        'Имя процесса': ('Process name', 'Ім’я процесу', 'Prozessname', 'Nazwa procesu', 'Nom du processus'),
+        'Искать во вложенных папках': ('Search in subfolders', 'Шукати у вкладених папках', 'In Unterordnern suchen', 'Szukaj w podfolderach', 'Rechercher dans les sous-dossiers'),
+        'Исправлено шагов:': ('Steps fixed:', 'Виправлено кроків:', 'Behobene Schritte:', 'Naprawione kroki:', 'Étapes corrigées :'),
+        'Источник и назначение совпадают': ('Source and destination are the same', 'Джерело і призначення збігаються', 'Quelle und Ziel sind identisch', 'Źródło i cel są takie same', 'La source et la destination sont identiques'),
+        'Копировать в папку...': ('Copy to folder...', 'Копіювати в папку...', 'In Ordner kopieren...', 'Kopiuj do folderu...', 'Copier vers un dossier...'),
+        'Копировать лог': ('Copy log', 'Копіювати лог', 'Protokoll kopieren', 'Kopiuj log', 'Copier le journal'),
+        'Модуль разблокировки недоступен:': ('Unlock module is unavailable:', 'Модуль розблокування недоступний:', 'Entsperrmodul nicht verfügbar:', 'Moduł odblokowywania jest niedostępny:', 'Module de déverrouillage indisponible :'),
+        'Не выбрано ни одного процесса.': ('No processes selected.', 'Не вибрано жодного процесу.', 'Keine Prozesse ausgewählt.', 'Nie wybrano żadnego procesu.', 'Aucun processus sélectionné.'),
+        'не требовалось / пропущено:': ('not needed / skipped:', 'не потрібно / пропущено:', 'nicht erforderlich / übersprungen:', 'niewymagane / pominięte:', 'non requis / ignoré :'),
+        'не требовалось или не выполнено': ('not needed or not completed', 'не потрібно або не виконано', 'nicht erforderlich oder nicht ausgeführt', 'niewymagane lub niewykonane', 'non requis ou non effectué'),
+        'Не удалось выполнить откат:': ('Failed to roll back:', 'Не вдалося виконати відкат:', 'Rollback fehlgeschlagen:', 'Nie udało się wycofać zmian:', 'Échec du retour arrière :'),
+        'Не удалось завершить:': ('Failed to terminate:', 'Не вдалося завершити:', 'Beenden fehlgeschlagen:', 'Nie udało się zakończyć:', 'Impossible de terminer :'),
+        'Не удалось получить полный доступ:': ('Failed to grant full access:', 'Не вдалося отримати повний доступ:', 'Vollzugriff konnte nicht gewährt werden:', 'Nie udało się uzyskać pełnego dostępu:', 'Impossible d’obtenir l’accès complet :'),
+        'Не удалось создать папку:': ('Failed to create folder:', 'Не вдалося створити папку:', 'Ordner konnte nicht erstellt werden:', 'Nie udało się utworzyć folderu:', 'Impossible de créer le dossier :'),
+        'Не удалось создать точку отката перед восстановлением. Продолжить на свой риск?': ('Failed to create a rollback backup before restoring. Continue at your own risk?', 'Не вдалося створити точку відкату перед відновленням. Продовжити на власний ризик?', 'Vor der Wiederherstellung konnte keine Rollback-Sicherung erstellt werden. Auf eigenes Risiko fortfahren?', 'Nie udało się utworzyć kopii wycofania przed przywracaniem. Kontynuować na własne ryzyko?', 'Impossible de créer une sauvegarde de retour arrière avant la restauration. Continuer à vos risques ?'),
+        'Не удалось удалить': ('Failed to delete', 'Не вдалося видалити', 'Löschen fehlgeschlagen', 'Nie udało się usunąć', 'Impossible de supprimer'),
+        'Не удалось удалить резервную копию:': ('Failed to delete backup:', 'Не вдалося видалити резервну копію:', 'Sicherung konnte nicht gelöscht werden:', 'Nie udało się usunąć kopii zapasowej:', 'Impossible de supprimer la sauvegarde :'),
+        'Недопустимое имя папки.': ('Invalid folder name.', 'Неприпустиме ім’я папки.', 'Ungültiger Ordnername.', 'Nieprawidłowa nazwa folderu.', 'Nom de dossier invalide.'),
+        'Нет доступных точек отката (изменения еще не вносились).': ('No rollback points available (no changes have been made yet).', 'Немає доступних точок відкату (зміни ще не вносилися).', 'Keine Rollback-Punkte verfügbar (es wurden noch keine Änderungen vorgenommen).', 'Brak dostępnych punktów wycofania (nie wprowadzono jeszcze zmian).', 'Aucun point de retour arrière disponible (aucune modification effectuée).'),
+        'Новая папка': ('New folder', 'Нова папка', 'Neuer Ordner', 'Nowy folder', 'Nouveau dossier'),
+        'Объект находится внутри защищённой системной области. Сменить владельца и выдать полный доступ?': ('The object is inside a protected system area. Take ownership and grant full access?', 'Об’єкт знаходиться всередині захищеної системної області. Змінити власника і надати повний доступ?', 'Das Objekt befindet sich in einem geschützten Systembereich. Besitz übernehmen und Vollzugriff gewähren?', 'Obiekt znajduje się w chronionym obszarze systemowym. Przejąć własność i nadać pełny dostęp?', 'L’objet se trouve dans une zone système protégée. Devenir propriétaire et accorder l’accès complet ?'),
+        'объект не существует': ('object does not exist', 'об’єкт не існує', 'Objekt existiert nicht', 'obiekt nie istnieje', 'l’objet n’existe pas'),
+        'Объект является защищённым системным элементом Windows. Смена владельца может ослабить безопасность системы.': ('This object is a protected Windows system item. Taking ownership may weaken system security.', 'Об’єкт є захищеним системним елементом Windows. Зміна власника може послабити безпеку системи.', 'Dieses Objekt ist ein geschütztes Windows-Systemelement. Die Besitzübernahme kann die Systemsicherheit schwächen.', 'Ten obiekt jest chronionym elementem systemowym Windows. Przejęcie własności może osłabić bezpieczeństwo systemu.', 'Cet objet est un élément système Windows protégé. Devenir propriétaire peut affaiblir la sécurité du système.'),
+        'объектов': ('objects', 'об’єктів', 'Objekte', 'obiektów', 'objets'),
+        'Объектов в папке:': ('Items in folder:', 'Об’єктів у папці:', 'Elemente im Ordner:', 'Elementów w folderze:', 'Éléments dans le dossier :'),
+        'Операция отменена.': ('Operation cancelled.', 'Операцію скасовано.', 'Vorgang abgebrochen.', 'Operacja anulowana.', 'Opération annulée.'),
+        'Открыть CMD здесь': ('Open CMD here', 'Відкрити CMD тут', 'CMD hier öffnen', 'Otwórz CMD tutaj', 'Ouvrir CMD ici'),
+        'Открыть PowerShell здесь': ('Open PowerShell here', 'Відкрити PowerShell тут', 'PowerShell hier öffnen', 'Otwórz PowerShell tutaj', 'Ouvrir PowerShell ici'),
+        'Открыть в проводнике': ('Open in Explorer', 'Відкрити у провіднику', 'Im Explorer öffnen', 'Otwórz w Eksploratorze', 'Ouvrir dans l’Explorateur'),
+        'Отложено до перезагрузки:': ('Deferred until reboot:', 'Відкладено до перезавантаження:', 'Bis zum Neustart verschoben:', 'Odłożone do restartu:', 'Reporté au redémarrage :'),
+        'Отмена...': ('Cancelling...', 'Скасування...', 'Wird abgebrochen...', 'Anulowanie...', 'Annulation...'),
+        'отменено:': ('cancelled:', 'скасовано:', 'abgebrochen:', 'anulowano:', 'annulé :'),
+        'Очистить журнал': ('Clear log', 'Очистити журнал', 'Protokoll leeren', 'Wyczyść dziennik', 'Vider le journal'),
+        'Ошибка восстановления': ('Restore error', 'Помилка відновлення', 'Wiederherstellungsfehler', 'Błąd przywracania', 'Erreur de restauration'),
+        'Ошибка резервного копирования': ('Backup error', 'Помилка резервного копіювання', 'Sicherungsfehler', 'Błąd tworzenia kopii zapasowej', 'Erreur de sauvegarde'),
+        'ОШИБКА:': ('ERROR:', 'ПОМИЛКА:', 'FEHLER:', 'BŁĄD:', 'ERREUR :'),
+        'Ошибки проверки:': ('Scan errors:', 'Помилки перевірки:', 'Prüffehler:', 'Błędy sprawdzania:', 'Erreurs de vérification :'),
+        'Папка назначения не существует.': ('Destination folder does not exist.', 'Папка призначення не існує.', 'Der Zielordner existiert nicht.', 'Folder docelowy nie istnieje.', 'Le dossier de destination n’existe pas.'),
+        'Папка находится внутри защищённой системной области. Продолжить анализ?': ('The folder is inside a protected system area. Continue analysis?', 'Папка знаходиться всередині захищеної системної області. Продовжити аналіз?', 'Der Ordner befindet sich in einem geschützten Systembereich. Analyse fortsetzen?', 'Folder znajduje się w chronionym obszarze systemowym. Kontynuować analizę?', 'Le dossier se trouve dans une zone système protégée. Poursuivre l’analyse ?'),
+        'Папка резервной копии не найдена.': ('Backup folder not found.', 'Папку резервної копії не знайдено.', 'Sicherungsordner nicht gefunden.', 'Nie znaleziono folderu kopii zapasowej.', 'Dossier de sauvegarde introuvable.'),
+        'Переместить в папку...': ('Move to folder...', 'Перемістити в папку...', 'In Ordner verschieben...', 'Przenieś do folderu...', 'Déplacer vers un dossier...'),
+        'Перетащите файл или папку сюда или введите путь вручную': ('Drag a file or folder here or enter a path manually', 'Перетягніть файл або папку сюди або введіть шлях вручну', 'Datei oder Ordner hierher ziehen oder Pfad manuell eingeben', 'Przeciągnij plik lub folder tutaj albo wpisz ścieżkę ręcznie', 'Glissez un fichier ou dossier ici ou saisissez le chemin manuellement'),
+        'Подтверждение разблокировки': ('Confirm unlock', 'Підтвердження розблокування', 'Entsperren bestätigen', 'Potwierdź odblokowanie', 'Confirmer le déverrouillage'),
+        'Поиск': ('Search', 'Пошук', 'Suche', 'Wyszukiwanie', 'Recherche'),
+        'Поиск файлов': ('File search', 'Пошук файлів', 'Dateisuche', 'Wyszukiwanie plików', 'Recherche de fichiers'),
+        'показаны первые': ('showing first', 'показано перші', 'es werden die ersten angezeigt:', 'pokazano pierwsze', 'affichage des premiers'),
+        'Полный доступ получен:': ('Full access granted:', 'Повний доступ отримано:', 'Vollzugriff gewährt:', 'Uzyskano pełny dostęp:', 'Accès complet accordé :'),
+        'последних изменений реестра?': ('recent registry changes?', 'останніх змін реєстру?', 'letzten Registrierungsänderungen?', 'ostatnich zmian w rejestrze?', 'dernières modifications du registre ?'),
+        'При необходимости перезагрузите компьютер.': ('Restart your computer if necessary.', 'За потреби перезавантажте комп’ютер.', 'Starten Sie den Computer bei Bedarf neu.', 'W razie potrzeby uruchom ponownie komputer.', 'Redémarrez l’ordinateur si nécessaire.'),
+        'Пропущено (отмена):': ('Skipped (cancelled):', 'Пропущено (скасування):', 'Übersprungen (abgebrochen):', 'Pominięto (anulowanie):', 'Ignoré (annulé) :'),
+        'Пропущено:': ('Skipped:', 'Пропущено:', 'Übersprungen:', 'Pominięto:', 'Ignoré :'),
+        'Сканирование блокировок...': ('Scanning locks...', 'Сканування блокувань...', 'Sperren werden gescannt...', 'Skanowanie blokad...', 'Analyse des verrous...'),
+        'сканирование отменено': ('scan cancelled', 'сканування скасовано', 'Scan abgebrochen', 'skanowanie anulowane', 'analyse annulée'),
+        'Сканирование отменено.': ('Scan cancelled.', 'Сканування скасовано.', 'Scan abgebrochen.', 'Skanowanie anulowane.', 'Analyse annulée.'),
+        'Скопировано:': ('Copied:', 'Скопійовано:', 'Kopiert:', 'Skopiowano:', 'Copié :'),
+        'Скрытый': ('Hidden', 'Прихований', 'Versteckt', 'Ukryty', 'Caché'),
+        'Создан:': ('Created:', 'Створено:', 'Erstellt:', 'Utworzono:', 'Créé :'),
+        'Создание бэкапа системы...': ('Creating system backup...', 'Створення бекапу системи...', 'Systemsicherung wird erstellt...', 'Tworzenie kopii zapasowej systemu...', 'Création de la sauvegarde système...'),
+        'Создание точки восстановления Windows...': ('Creating Windows restore point...', 'Створення точки відновлення Windows...', 'Windows-Wiederherstellungspunkt wird erstellt...', 'Tworzenie punktu przywracania Windows...', 'Création du point de restauration Windows...'),
+        'Создано:': ('Created:', 'Створено:', 'Erstellt:', 'Utworzono:', 'Créé :'),
+        'Создать папку в текущем каталоге': ('Create a folder in the current directory', 'Створити папку в поточному каталозі', 'Ordner im aktuellen Verzeichnis erstellen', 'Utwórz folder w bieżącym katalogu', 'Créer un dossier dans le répertoire actuel'),
+        'Сохранены основные компоненты, но были предупреждения:\n': ('Core components were saved, with warnings:\n', 'Основні компоненти збережено, але були попередження:\n', 'Hauptkomponenten wurden gespeichert, aber es gab Warnungen:\n', 'Główne składniki zapisano, ale wystąpiły ostrzeżenia:\n', 'Les composants principaux ont été enregistrés, avec des avertissements :\n'),
+        'Стать владельцем / выдать полный доступ': ('Take ownership / grant full access', 'Стати власником / надати повний доступ', 'Besitz übernehmen / Vollzugriff gewähren', 'Przejmij własność / nadaj pełny dostęp', 'Devenir propriétaire / accorder l’accès complet'),
+        'Только чтение': ('Read-only', 'Лише читання', 'Schreibgeschützt', 'Tylko do odczytu', 'Lecture seule'),
+        'Точка отката не создана': ('Rollback backup not created', 'Точку відкату не створено', 'Rollback-Sicherung nicht erstellt', 'Nie utworzono kopii wycofania', 'Sauvegarde de retour arrière non créée'),
+        'Точка повторного разбора': ('Reparse point', 'Точка повторного розбору', 'Analysepunkt', 'Punkt ponownej analizy', 'Point d’analyse'),
+        'Убийство процессов': ('Terminate processes', 'Завершення процесів', 'Prozesse beenden', 'Zakończenie procesów', 'Arrêt des processus'),
+        'Удаление папки': ('Delete folder', 'Видалення папки', 'Ordner löschen', 'Usuwanie folderu', 'Suppression du dossier'),
+        'Удаление файла': ('Delete file', 'Видалення файлу', 'Datei löschen', 'Usuwanie pliku', 'Suppression du fichier'),
+        'Уже существует': ('Already exists', 'Вже існує', 'Existiert bereits', 'Już istnieje', 'Existe déjà'),
+        'Файл / источник блокировки': ('File / lock source', 'Файл / джерело блокування', 'Datei / Sperrquelle', 'Plik / źródło blokady', 'Fichier / source du verrou'),
+        'Экспорт BCD...': ('Exporting BCD...', 'Експорт BCD...', 'BCD wird exportiert...', 'Eksportowanie BCD...', 'Exportation BCD...'),
+        'ФОНОВАЯ МУЗЫКА': ('BACKGROUND MUSIC', 'ФОНОВА МУЗИКА', 'HINTERGRUNDMUSIK', 'MUZYKA W TLE', 'MUSIQUE DE FOND'),
+        'Включить фоновую музыку': ('Enable background music', 'Увімкнути фонову музику', 'Hintergrundmusik aktivieren', 'Włącz muzykę w tle', 'Activer la musique de fond'),
+        'Фоновая музыка': ('Background music', 'Фонова музика', 'Hintergrundmusik', 'Muzyka w tle', 'Musique de fond'),
+        'Громкость:': ('Volume:', 'Гучність:', 'Lautstärke:', 'Głośność:', 'Volume :'),
+        'Трек:': ('Track:', 'Трек:', 'Titel:', 'Utwór:', 'Piste :'),
+        'Предыдущий трек': ('Previous track', 'Попередній трек', 'Vorheriger Titel', 'Poprzedni utwór', 'Piste précédente'),
+        'Следующий трек': ('Next track', 'Наступний трек', 'Nächster Titel', 'Następny utwór', 'Piste suivante'),
+        'Нет треков': ('No tracks', 'Немає треків', 'Keine Titel', 'Brak utworów', 'Aucune piste'),
+        'Недоступно в этом режиме': ('Unavailable in this mode', 'Недоступно в цьому режимі', 'In diesem Modus nicht verfügbar', 'Niedostępne w tym trybie', 'Indisponible dans ce mode'),
+        'Фоновая музыка: ВКЛ': ('Background music: ON', 'Фонова музика: УВІМК', 'Hintergrundmusik: EIN', 'Muzyka w tle: WŁ', 'Musique de fond : ON'),
+        'Добавляет «NoVir Recovery» в меню загрузки.': ('Adds “NoVir Recovery” to the boot menu.', 'Додає «NoVir Recovery» у меню завантаження.', 'Fügt „NoVir Recovery“ zum Startmenü hinzu.', 'Dodaje „NoVir Recovery” do menu rozruchu.', 'Ajoute « NoVir Recovery » au menu de démarrage.'),
+        'Запустите сканирование': ('Run a scan', 'Запустіть сканування', 'Scan starten', 'Uruchom skanowanie', 'Lancez une analyse'),
+        'Офлайн-реестр Windows (WinRE)': ('Offline Windows registry (WinRE)', 'Офлайн-реєстр Windows (WinRE)', 'Offline-Windows-Registrierung (WinRE)', 'Rejestr offline Windows (WinRE)', 'Registre Windows hors ligne (WinRE)'),
+        'Фоновая музыка: ВЫКЛ': ('Background music: OFF', 'Фонова музика: ВИМК', 'Hintergrundmusik: AUS', 'Muzyka w tle: WYŁ', 'Musique de fond : OFF'),
     }
 
     # фоллбек чтоб не вылезали куски без перевода
@@ -2417,7 +2670,6 @@ def _decode_console_bytes(data):
             text = data.decode(encoding)
         except (UnicodeDecodeError, LookupError, TypeError):
             continue
-        text = data.decode(encoding)
         score = _console_text_score(text)
         if best is None or score > best[0]:
             best = (score, text)
@@ -2473,14 +2725,22 @@ def _atomic_write_bytes(path, data):
     if directory:
         os.makedirs(directory, exist_ok=True)
     temp_path = path + ".novir_tmp"
-    with open(temp_path, "wb") as handle:
-        handle.write(data)
-    if os.path.exists(path):
+    try:
+        with open(temp_path, "wb") as handle:
+            handle.write(data)
+        if os.path.exists(path):
+            try:
+                os.chmod(path, 0o666)
+            except OSError:
+                pass
+        os.replace(temp_path, path)
+    except OSError:
         try:
-            os.chmod(path, 0o666)
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
         except OSError:
             pass
-    os.replace(temp_path, path)
+        raise
 
 
 def _winre_read_reagent_xml(path=None):
@@ -2558,7 +2818,10 @@ def _parse_reagentc_info(text):
         if ("location" in key_l or "lokalizacja" in key_l or "расположение" in key_l
                 or "розташування" in key_l or "speicherort" in key_l
                 or "położenie" in key_l or "emplacement" in key_l):
-            locations.append(value)
+            # "Recovery image location" can already point to Winre.wim; keep the
+            # Windows RE directory location so fallback mounting never doubles it.
+            if not value_l.endswith(".wim"):
+                locations.append(value)
         if _GUID_RE.search(value) and (
                 "bcd" in key_l or "boot configuration" in key_l
                 or "идентификатор" in key_l or "ідентифікатор" in key_l
@@ -2588,20 +2851,46 @@ _BCD_KEY_ALIASES = {
     "descripción": "description",
     "descripcion": "description",
     "displayorder": "displayorder",
+    "порядок отображения": "displayorder",
+    "порядок відображення": "displayorder",
+    "default": "default",
+    "по умолчанию": "default",
+    "за замовчуванням": "default",
     "displaybootmenu": "displaybootmenu",
+    "отображать меню загрузки": "displaybootmenu",
+    "відображати меню завантаження": "displaybootmenu",
     "timeout": "timeout",
     "таймаут": "timeout",
+    "время ожидания": "timeout",
+    "час очікування": "timeout",
     "zeitlimit": "timeout",
     "délai": "timeout",
     "delai": "timeout",
     "recoverysequence": "recoverysequence",
+    "последовательность восстановления": "recoverysequence",
+    "послідовність відновлення": "recoverysequence",
     "recoveryobject": "recoveryobject",
 }
 
 
+_BCD_ALIASES_BY_LENGTH = sorted(_BCD_KEY_ALIASES, key=len, reverse=True)
+
+
 def _bcd_canonical_key(token):
-    key = str(token or "").strip().lower()
+    key = " ".join(str(token or "").strip().lower().split())
     return _BCD_KEY_ALIASES.get(key, "")
+
+
+def _bcd_split_line(line):
+    low = line.lower()
+    for alias in _BCD_ALIASES_BY_LENGTH:
+        if low.startswith(alias):
+            rest = line[len(alias):]
+            if rest[:1].isspace():
+                value = rest.strip()
+                if value:
+                    return _BCD_KEY_ALIASES[alias], value
+    return "", ""
 
 
 def _parse_bcd_blocks(text):
@@ -2620,20 +2909,16 @@ def _parse_bcd_blocks(text):
         if set(stripped) <= {"-"}:
             continue
         if line[:1] not in (" ", "\t"):
-            match = re.match(r"^(\S+)\s+(.*)$", line)
-            if match:
-                raw_key = match.group(1)
-                value = match.group(2).strip()
-                canonical = _bcd_canonical_key(raw_key)
-                if canonical:
-                    last_key = canonical
-                    current[canonical] = value
-                    if canonical == "identifier":
-                        current["identifier_raw"] = value
-                else:
-                    # The first line of a block is its localized class title.
-                    last_key = None
-                continue
+            canonical, value = _bcd_split_line(line)
+            if canonical:
+                last_key = canonical
+                current[canonical] = value
+                if canonical == "identifier":
+                    current["identifier_raw"] = value
+            else:
+                # The first line of a block is its localized class title.
+                last_key = None
+            continue
         if last_key and line[:1] in (" ", "\t"):
             current[last_key] = (current.get(last_key, "") + " " + stripped).strip()
     if current:
@@ -2643,7 +2928,7 @@ def _parse_bcd_blocks(text):
 
 def _bcd_enumerate(timeout=60):
     ok, out, err = _run_console(
-        [_winre_tool("bcdedit.exe"), "/enum", "all", "/v"], timeout=timeout)
+        [_winre_tool("bcdedit.exe"), "/enum", "all"], timeout=timeout)
     if not ok:
         return None, _combine_console_output(out, err) or "bcdedit /enum failed"
     blocks = _parse_bcd_blocks(out)
@@ -2666,16 +2951,48 @@ def _bcd_parse_int(value):
     return int(match.group(0)) if match else None
 
 
+_BCD_BOOTMGR_GUID = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}"
+
+
+def _bcd_block_raw_identifier(block):
+    return str(block.get("identifier_raw") or block.get("identifier") or "").strip().lower()
+
+
+def _bcd_bootmgr_block(blocks):
+    for block in blocks or []:
+        if (_bcd_block_raw_identifier(block) == "{bootmgr}"
+                or _normalize_bcd_guid(block.get("identifier", "")) == _BCD_BOOTMGR_GUID):
+            return block
+    return None
+
+
+def _bcd_current_block(blocks):
+    for block in blocks or []:
+        if _bcd_block_raw_identifier(block) == "{current}":
+            return block
+    bootmgr = _bcd_bootmgr_block(blocks)
+    if bootmgr:
+        default_guid = _normalize_bcd_guid(bootmgr.get("default", ""))
+        if default_guid:
+            for block in blocks or []:
+                if _normalize_bcd_guid(block.get("identifier", "")) == default_guid:
+                    return block
+    return None
+
+
 def _bcd_find_block(blocks, guid):
     target = _normalize_bcd_guid(guid)
     target_raw = str(guid or "").strip().lower()
     if not target and not target_raw:
         return None
+    if target_raw == "{bootmgr}" or target == _BCD_BOOTMGR_GUID:
+        return _bcd_bootmgr_block(blocks)
+    if target_raw == "{current}":
+        return _bcd_current_block(blocks)
     for block in blocks or []:
         if target and _normalize_bcd_guid(block.get("identifier", "")) == target:
             return block
-        block_raw = str(block.get("identifier_raw", "")).strip().lower()
-        if target_raw and block_raw == target_raw:
+        if target_raw and _bcd_block_raw_identifier(block) == target_raw:
             return block
     return None
 
@@ -2910,10 +3227,23 @@ def _winre_wim_candidates(location="", volume_guid=""):
     if loc:
         if loc.startswith("\\\\?\\") or re.match(r"^[A-Za-z]:", loc):
             full_loc = loc
+            # reagentc /info reports a GLOBALROOT path on some systems; pair
+            # its relative tail with the volume GUID from ReAgent.xml so DISM
+            # also gets a stable image path.
+            if vol:
+                match = re.search(r"\\partition\d+(?=\\|$)", loc, re.I)
+                if match:
+                    tail = loc[match.end():].rstrip("\\")
+                    if tail:
+                        candidates.append("\\\\?\\Volume%s%s\\Winre.wim" % (vol, tail))
         elif vol:
             full_loc = "\\\\?\\Volume%s%s" % (vol, loc if loc.startswith("\\") else "\\" + loc)
         else:
             full_loc = os.path.join(_winre_system_root(), loc.lstrip("\\"))
+        if full_loc.lower().endswith(".wim"):
+            candidates.append(full_loc)
+            full_loc = os.path.dirname(full_loc)
+        full_loc = full_loc.rstrip("\\")
         candidates.append(full_loc + "\\Winre.wim")
         candidates.append(full_loc + "\\WinRE.wim")
     candidates.append(os.path.join(_winre_system_root(), "System32", "Recovery", "Winre.wim"))
@@ -3163,7 +3493,7 @@ def winre_get_status():
                 if info.get("enabled") is not None:
                     status["winre_enabled"] = info["enabled"]
                     status["winre_enabled_source"] = "reagentc"
-                if info.get("location"):
+                if info.get("location") and not status["winre_location"]:
                     status["winre_location"] = info["location"]
                 if info.get("bcd_guid"):
                     status["recovery_guid"] = info["bcd_guid"]
@@ -3912,10 +4242,10 @@ def winre_integration_uninstall(progress=None):
             if leftover and leftover not in still:
                 still.append(leftover)
             failed_entries = still
-        elif failed_entries:
-            pass
-        else:
-            warnings.append("Не удалось перечитать BCD после удаления записи: " + (after_err or ""))
+        elif not failed_entries:
+            return fail("Файлы NoVir из WinRE удалены, но не удалось перечитать BCD после удаления "
+                        "записи «%s»: %s. Повторите удаление — манифест сохранён для отката."
+                        % (WINRE_BOOT_ENTRY_DESC, after_err or "bcdedit недоступен"))
         if failed_entries:
             return fail("Файлы NoVir из WinRE удалены, но загрузочная запись «%s» не удалена: %s. "
                         "Повторите удаление — манифест сохранён для отката."
@@ -5560,25 +5890,86 @@ def Replace_Sethc_Utilman():
     return False
 
 def File_Full_Access():
-    """Полный доступ к файлу (Takeown & Icacls)"""
-    print_hacker_message("Забираю права на файл.")
+    """Полный доступ к файлу или папке (Takeown & Icacls, SID администраторов, рекурсия)."""
+    print_hacker_message("Забираю права на файл или папку.")
     if not confirm_high_risk_action(
-        "Опасная операция: права файла",
-        "Выдача полного доступа может ослабить защиту выбранного системного файла.",
+        "Опасная операция: права доступа",
+        "Выдача полного доступа может ослабить защиту выбранного системного файла или папки.",
     ):
         logger.log("File_Full_Access", "warning", "Операция отменена пользователем")
         return False
-    if not DRY_RUN:
-        from PySide6.QtWidgets import QFileDialog, QMessageBox, QApplication
-        app = QApplication.instance()
-        if app:
-            active_window = app.activeWindow()
-            file_path, _ = QFileDialog.getOpenFileName(active_window, "Выберите файл для полного доступа")
-            if file_path:
-                run_command(["takeown", "/f", file_path])
-                run_command(["icacls", file_path, "/grant", "administrators:F"])
-                QMessageBox.information(active_window, "Готово", f"Полный доступ к {file_path} получен.")
-    return True
+    if DRY_RUN:
+        logger.log("File_Full_Access", "info", "[DRY-RUN] Выдача полного доступа")
+        return True
+
+    from PySide6.QtWidgets import QFileDialog, QMessageBox, QApplication
+    app = QApplication.instance()
+    if not app:
+        logger.log("File_Full_Access", "error", "GUI недоступен для выбора объекта")
+        return False
+
+    active_window = app.activeWindow()
+    picker = QMessageBox(active_window)
+    picker.setWindowTitle("Полный доступ")
+    picker.setText("Что нужно разблокировать по правам?")
+    btn_file = picker.addButton("Файл", QMessageBox.AcceptRole)
+    btn_folder = picker.addButton("Папка", QMessageBox.ActionRole)
+    picker.addButton("Отмена", QMessageBox.RejectRole)
+    picker.exec()
+    clicked = picker.clickedButton()
+    if clicked == btn_file:
+        target_path, _ = QFileDialog.getOpenFileName(active_window, "Выберите файл для полного доступа")
+    elif clicked == btn_folder:
+        target_path = QFileDialog.getExistingDirectory(active_window, "Выберите папку для полного доступа")
+    else:
+        logger.log("File_Full_Access", "warning", "Выбор объекта отменён пользователем")
+        return False
+
+    if not target_path:
+        logger.log("File_Full_Access", "warning", "Объект не выбран")
+        return False
+    target_path = os.path.normpath(target_path)
+    if not os.path.exists(target_path) and not os.path.islink(target_path):
+        QMessageBox.warning(active_window, "Ошибка", f"Объект не существует:\n{target_path}")
+        logger.log("File_Full_Access", "error", f"Объект не существует: {target_path}")
+        return False
+
+    is_folder = os.path.isdir(target_path) and not os.path.islink(target_path)
+    if explorer_tab is not None and hasattr(explorer_tab, "take_ownership_path"):
+        ok, message = explorer_tab.take_ownership_path(target_path)
+    else:
+        if is_folder:
+            takeover_cmd = ["takeown", "/f", target_path, "/r", "/d", "y", "/a"]
+            grant_cmd = ["icacls", target_path, "/grant", "*S-1-5-32-544:F", "/t", "/c", "/q"]
+        else:
+            takeover_cmd = ["takeown", "/f", target_path, "/a"]
+            grant_cmd = ["icacls", target_path, "/grant", "*S-1-5-32-544:F", "/c", "/q"]
+        ok_owner, out_owner, err_owner = run_command(takeover_cmd)
+        ok_grant, out_grant, err_grant = run_command(grant_cmd)
+        ok = bool(ok_owner and ok_grant)
+        parts = []
+        for label, ok_part, out_part, err_part in (
+                ("takeown", ok_owner, out_owner, err_owner),
+                ("icacls", ok_grant, out_grant, err_grant)):
+            if not ok_part:
+                detail = (err_part or out_part or "").strip()
+                parts.append(f"{label}: {detail[:600] if detail else 'ошибка выполнения'}")
+        if ok:
+            message = "Владелец изменён, полный доступ выдан"
+        elif ok_owner or ok_grant:
+            message = "Частично выполнено: " + "; ".join(parts)
+        else:
+            message = "; ".join(parts) or "Не удалось изменить владельца или выдать права"
+
+    if ok:
+        logger.log("File_Full_Access", "success", f"Полный доступ выдан: {target_path}")
+        QMessageBox.information(active_window, "Готово", f"Полный доступ получен:\n{target_path}")
+    else:
+        logger.log("File_Full_Access", "error", f"Ошибка выдачи полного доступа {target_path}: {message}")
+        QMessageBox.warning(
+            active_window, "Ошибка",
+            f"Не удалось получить полный доступ:\n{target_path}\n\n{message}")
+    return bool(ok)
 
 def Driver_Cleanup():
     """Отключено: массовое удаление OEM-драйверов может вывести устройства из строя."""
@@ -6543,13 +6934,7 @@ def Process_Blacklist_Kill():
     
     killed_count = 0
     procs = []
-    if 'novir_native' in globals() and hasattr(novir_native, 'get_processes_extended'):
-        try:
-            procs = novir_native.get_processes_extended()
-        except Exception:
-            pass
-            
-    if not procs and psutil:
+    if psutil:
         procs = [p.info for p in psutil.process_iter(['pid', 'name', 'exe', 'username'])]
         
     for proc_info in procs:
@@ -6573,9 +6958,7 @@ def Process_Blacklist_Kill():
                     if DRY_RUN:
                         print(f"{Colors.CYAN}[DRY-RUN] Был бы убит процесс: {proc_name} (PID: {proc_info['pid']}, Path: {exe_path}){Colors.RESET}")
                     else:
-                        if 'novir_native' in globals() and hasattr(novir_native, 'kill_process_force'):
-                            novir_native.kill_process_force(proc_info['pid'])
-                        elif psutil:
+                        if psutil:
                             psutil.Process(proc_info['pid']).kill()
                         killed_count += 1
                         print(f"{Colors.YELLOW}[!] Убит подозрительный процесс: {proc_name}{Colors.RESET}")
@@ -6794,19 +7177,26 @@ def Startup_Clean():
     
     for key_path in run_keys:
         try:
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ)
+            access = winreg.KEY_READ if DRY_RUN else (winreg.KEY_READ | winreg.KEY_SET_VALUE)
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, access)
+            to_delete = []
             i = 0
             while True:
                 try:
                     name, value, _ = winreg.EnumValue(key, i)
                     if any(sus in name.lower() for sus in suspicious_names) or any(sus in str(value).lower() for sus in suspicious_names):
                         print(f"{Colors.YELLOW}[!] Обнаружено в автозагрузке: {name} = {value}{Colors.RESET}")
-                        if not DRY_RUN:
-                            winreg.DeleteValue(key, name)
-                            cleaned_count += 1
+                        to_delete.append(name)
                     i += 1
                 except OSError:
                     break
+            for name in to_delete:
+                if not DRY_RUN:
+                    try:
+                        winreg.DeleteValue(key, name)
+                        cleaned_count += 1
+                    except OSError:
+                        pass
             winreg.CloseKey(key)
         except Exception as _e:
             pass
@@ -10536,66 +10926,1083 @@ class RM_PROCESS_INFO(ctypes.Structure):
         ("bRestartable", wintypes.BOOL)
     ]
 
-def get_locking_processes(file_path):
-    """Использует Restart Manager для нахождения процессов, блокирующих файл."""
+UNLOCKER_RM_BATCH_SIZE = 128
+UNLOCKER_MAX_FOLDER_FILES = 20000
+
+
+def _is_fs_link(path):
+    try:
+        if os.path.islink(path):
+            return True
+        isjunction = getattr(os.path, "isjunction", None)
+        if isjunction is not None and isjunction(path):
+            return True
+    except OSError:
+        return True
+    return False
+
+
+def _is_drive_root_path(path):
+    try:
+        normalized = os.path.abspath(path)
+        drive, tail = os.path.splitdrive(normalized)
+        return bool(drive) and tail.strip("\\/") == ""
+    except Exception:
+        return False
+
+
+def _is_inside_protected_folder(path):
+    """True, если файл лежит внутри защищённой системной папки или профиля пользователя."""
+    if explorer_tab is None or not hasattr(explorer_tab, "is_protected_system_folder"):
+        return False
+    try:
+        normalized = os.path.abspath(path)
+        if explorer_tab.is_protected_system_folder(normalized):
+            return True
+    except Exception:
+        return False
+    parent = os.path.dirname(normalized)
+    while parent:
+        grandparent = os.path.dirname(parent)
+        if grandparent == parent:
+            # Корень диска не считаем защищённой папкой при проверке файлов,
+            # иначе любой файл на диске требовал бы подтверждения.
+            break
+        try:
+            if explorer_tab.is_protected_system_folder(parent):
+                return True
+        except Exception:
+            return False
+        parent = grandparent
+    return False
+
+
+def _collect_folder_lock_targets_detailed(folder_path, max_files=UNLOCKER_MAX_FOLDER_FILES):
+    """Собирает вложенные файлы папки и сведения о неполном обходе."""
+    targets = []
+    truncated = False
+    access_errors = []
+
+    def _on_walk_error(error):
+        try:
+            filename = getattr(error, "filename", None) or folder_path
+            access_errors.append(str(filename))
+        except Exception:
+            access_errors.append(str(folder_path))
+
+    for root, dirs, files in os.walk(
+            folder_path, onerror=_on_walk_error, followlinks=False):
+        dirs[:] = [
+            name for name in dirs
+            if not _is_fs_link(os.path.join(root, name))
+        ]
+        for name in files:
+            full_path = os.path.join(root, name)
+            if _is_fs_link(full_path):
+                continue
+            try:
+                if not os.path.isfile(full_path):
+                    continue
+            except OSError:
+                continue
+            targets.append(full_path)
+            if len(targets) >= max_files:
+                truncated = True
+                break
+        if truncated:
+            break
+    return targets, truncated, access_errors
+
+
+def _collect_folder_lock_targets(folder_path, max_files=UNLOCKER_MAX_FOLDER_FILES):
+    """Рекурсивно собирает файлы папки, которые нужно проверить через Restart Manager."""
+    targets, _truncated, _errors = _collect_folder_lock_targets_detailed(
+        folder_path, max_files=max_files)
+    return targets
+
+
+def _configure_restart_manager(rstrtmgr):
+    rstrtmgr.RmStartSession.argtypes = [
+        ctypes.POINTER(wintypes.DWORD), wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_wchar)]
+    rstrtmgr.RmStartSession.restype = wintypes.DWORD
+    rstrtmgr.RmRegisterResources.argtypes = [
+        wintypes.DWORD, wintypes.UINT, ctypes.POINTER(ctypes.c_wchar_p),
+        wintypes.UINT, ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p]
+    rstrtmgr.RmRegisterResources.restype = wintypes.DWORD
+    rstrtmgr.RmGetList.argtypes = [
+        wintypes.DWORD, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT),
+        ctypes.POINTER(RM_PROCESS_INFO), ctypes.POINTER(wintypes.DWORD)]
+    rstrtmgr.RmGetList.restype = wintypes.DWORD
+    rstrtmgr.RmEndSession.argtypes = [wintypes.DWORD]
+    rstrtmgr.RmEndSession.restype = wintypes.DWORD
+
+
+def _rm_locking_pids_for_paths(paths, skip_system=True, progress=None, cancel=None):
+    """Возвращает PID процессов, удерживающих любой из указанных файлов (Restart Manager)."""
     try:
         rstrtmgr = ctypes.WinDLL('rstrtmgr', use_last_error=True)
+        _configure_restart_manager(rstrtmgr)
     except Exception:
-        return []
+        return set()
+
+    paths = [path for path in paths if path]
+    if not paths:
+        return set()
+
+    def _report(fraction):
+        if progress is not None:
+            try:
+                progress(fraction)
+            except Exception:
+                pass
+
+    def _cancelled():
+        if cancel is None:
+            return False
+        try:
+            return bool(cancel())
+        except Exception:
+            return False
 
     session_handle = wintypes.DWORD(0)
-    session_key = (ctypes.c_wchar * CCH_RM_SESSION_KEY)()
-    
+    # API пишет CCH_RM_SESSION_KEY символов + завершающий NUL.
+    session_key = (ctypes.c_wchar * (CCH_RM_SESSION_KEY + 1))()
+
     res = rstrtmgr.RmStartSession(ctypes.byref(session_handle), 0, session_key)
     if res != 0:
-        return []
-        
+        return set()
+
+    pids = set()
     try:
-        paths = (ctypes.c_wchar_p * 1)(file_path)
-        res = rstrtmgr.RmRegisterResources(session_handle, 1, paths, 0, None, 0, None)
-        if res != 0:
-            return []
-            
-        n_proc_info_needed = ctypes.c_uint(0)
-        n_proc_info = ctypes.c_uint(0)
-        reboot_reasons = ctypes.c_uint(0)
-        
-        res = rstrtmgr.RmGetList(session_handle, ctypes.byref(n_proc_info_needed), ctypes.byref(n_proc_info), None, ctypes.byref(reboot_reasons))
-        
-        if res == 234: # ERROR_MORE_DATA
+        total = len(paths)
+        for start in range(0, total, UNLOCKER_RM_BATCH_SIZE):
+            if _cancelled():
+                return None
+            chunk = paths[start:start + UNLOCKER_RM_BATCH_SIZE]
+            path_array = (ctypes.c_wchar_p * len(chunk))(*chunk)
+            res = rstrtmgr.RmRegisterResources(
+                session_handle, len(chunk), path_array, 0, None, 0, None)
+            if res != 0:
+                # Часть путей может быть недоступна — пробуем зарегистрировать остальные по одному.
+                for path in chunk:
+                    if _cancelled():
+                        return None
+                    single_path = (ctypes.c_wchar_p * 1)(path)
+                    rstrtmgr.RmRegisterResources(
+                        session_handle, 1, single_path, 0, None, 0, None)
+            _report(min(1.0, (start + len(chunk)) / float(total)) * 0.9)
+        if _cancelled():
+            return None
+        _report(0.95)
+
+        n_proc_info_needed = wintypes.UINT(0)
+        n_proc_info = wintypes.UINT(0)
+        reboot_reasons = wintypes.DWORD(0)
+
+        res = rstrtmgr.RmGetList(
+            session_handle,
+            ctypes.byref(n_proc_info_needed),
+            ctypes.byref(n_proc_info),
+            None,
+            ctypes.byref(reboot_reasons),
+        )
+        if res == 234 and n_proc_info_needed.value > 0:  # ERROR_MORE_DATA
             n_proc_info.value = n_proc_info_needed.value
             proc_info_array = (RM_PROCESS_INFO * n_proc_info.value)()
-            res = rstrtmgr.RmGetList(session_handle, ctypes.byref(n_proc_info_needed), ctypes.byref(n_proc_info), proc_info_array, ctypes.byref(reboot_reasons))
-            
+            res = rstrtmgr.RmGetList(
+                session_handle,
+                ctypes.byref(n_proc_info_needed),
+                ctypes.byref(n_proc_info),
+                proc_info_array,
+                ctypes.byref(reboot_reasons),
+            )
             if res == 0:
-                pids = []
                 for i in range(n_proc_info.value):
-                    pids.append(proc_info_array[i].Process.dwProcessId)
-                return list(set(pids))
-        elif res == 0 and n_proc_info.value > 0:
-            pass
-            
-        return []
+                    pid = int(proc_info_array[i].Process.dwProcessId)
+                    if pid > 0 and (not skip_system or pid > 4):
+                        pids.add(pid)
+        _report(1.0)
     except Exception as e:
         print(f"Ошибка Restart Manager: {e}")
-        return []
     finally:
         rstrtmgr.RmEndSession(session_handle)
+    return pids
+
+
+def _get_folder_related_pids(folder_path):
+    """Находит процессы, запущенные из папки или с рабочей папкой внутри неё."""
+    pids = set()
+    if psutil is None:
+        return pids
+    try:
+        root = os.path.normcase(os.path.abspath(folder_path)).rstrip("\\/")
+    except Exception:
+        return pids
+    if not root:
+        return pids
+    prefix = root + os.sep
+    own_pid = os.getpid()
+    try:
+        iterator = psutil.process_iter(['pid', 'exe', 'cwd'])
+    except Exception:
+        return pids
+    for proc in iterator:
+        try:
+            pid = proc.info.get('pid')
+            if not pid or pid <= 4 or pid == own_pid:
+                continue
+            for value in (proc.info.get('exe'), proc.info.get('cwd')):
+                if not value:
+                    continue
+                try:
+                    normalized = os.path.normcase(os.path.abspath(value))
+                except Exception:
+                    continue
+                if normalized == root or normalized.startswith(prefix):
+                    pids.add(int(pid))
+                    break
+        except Exception:
+            continue
+    return pids
+
+
+UNLOCKER_PROTECTED_PROCESS_NAMES = {
+    "system", "idle", "system idle process", "registry", "memory compression",
+    "smss", "csrss", "wininit", "services", "lsass", "winlogon", "fontdrvhost",
+}
+
+_UNLOCKER_LAST_SCAN_DETAILS = {"key": None, "details": None}
+
+_UNLOCKER_KERNEL32 = None
+
+
+def _unlocker_kernel32():
+    """kernel32 с явными argtypes/restype, чтобы HANDLE не усекались на x64."""
+    global _UNLOCKER_KERNEL32
+    if _UNLOCKER_KERNEL32 is not None:
+        return _UNLOCKER_KERNEL32
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.CloseHandle.restype = wintypes.BOOL
+    k.GetCurrentProcess.argtypes = []
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k.TerminateProcess.restype = wintypes.BOOL
+    k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k.GetExitCodeProcess.restype = wintypes.BOOL
+    k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k.WaitForSingleObject.restype = wintypes.DWORD
+    k.GetProcessTimes.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME)]
+    k.GetProcessTimes.restype = wintypes.BOOL
+    k.GetFileType.argtypes = [wintypes.HANDLE]
+    k.GetFileType.restype = wintypes.DWORD
+    k.DuplicateHandle.argtypes = [
+        wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE,
+        ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.DuplicateHandle.restype = wintypes.BOOL
+    k.QueryDosDeviceW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    k.QueryDosDeviceW.restype = wintypes.DWORD
+    k.GetLogicalDrives.argtypes = []
+    k.GetLogicalDrives.restype = wintypes.DWORD
+    k.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    _UNLOCKER_KERNEL32 = k
+    return k
+
+
+def _get_process_creation_time(pid):
+    """Возвращает FILETIME создания процесса (int) или None."""
+    try:
+        k = _unlocker_kernel32()
+        h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return None
+        try:
+            creation = wintypes.FILETIME()
+            exit_time = wintypes.FILETIME()
+            kernel = wintypes.FILETIME()
+            user = wintypes.FILETIME()
+            if not k.GetProcessTimes(
+                    h, ctypes.byref(creation), ctypes.byref(exit_time),
+                    ctypes.byref(kernel), ctypes.byref(user)):
+                return None
+            return (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        return None
+
+
+def _get_process_metadata(pid):
+    pid = int(pid)
+    info = {"pid": pid, "name": "Неизвестно", "exe": "", "creation_time": None}
+    if psutil is not None:
+        try:
+            proc = psutil.Process(pid)
+            try:
+                info["name"] = proc.name() or info["name"]
+            except Exception:
+                pass
+            try:
+                info["exe"] = proc.exe() or ""
+            except Exception:
+                pass
+        except Exception:
+            pass
+    if info["name"] == "Неизвестно" or not info["exe"]:
+        try:
+            k = _unlocker_kernel32()
+            h = k.OpenProcess(0x1000, False, pid)
+            if h:
+                try:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    size = wintypes.DWORD(len(buf))
+                    if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                        exe = buf.value
+                        if exe:
+                            info["exe"] = info["exe"] or exe
+                            if info["name"] == "Неизвестно":
+                                info["name"] = os.path.basename(exe)
+                finally:
+                    k.CloseHandle(h)
+        except Exception:
+            pass
+    info["creation_time"] = _get_process_creation_time(pid)
+    return info
+
+
+def _is_protected_pid(pid, name=None):
+    try:
+        pid = int(pid)
+    except Exception:
+        return True
+    if pid <= 4 or pid == os.getpid():
+        return True
+    if name is None:
+        name = _get_process_metadata(pid)["name"]
+    low = str(name or "").strip().lower()
+    if low.endswith(".exe"):
+        low = low[:-4]
+    return low in UNLOCKER_PROTECTED_PROCESS_NAMES
+
+
+def _pid_exists(pid):
+    if psutil is not None:
+        try:
+            return psutil.pid_exists(int(pid))
+        except Exception:
+            pass
+    try:
+        k = _unlocker_kernel32()
+        # PROCESS_QUERY_LIMITED_INFORMATION; для защищённых процессов может вернуть 0.
+        h = k.OpenProcess(0x1000, False, int(pid))
+        if h:
+            k.CloseHandle(h)
+            return True
+        # Ошибка доступа к существующему процессу: ERROR_ACCESS_DENIED (5).
+        return ctypes.get_last_error() == 5
+    except Exception:
+        return False
+
+
+def _terminate_process_verified(pid, expected_creation_time=None, timeout=2.0, name=None):
+    """Завершает процесс только если PID всё ещё принадлежит тому же процессу."""
+    try:
+        pid = int(pid)
+    except Exception:
+        return {"pid": pid, "name": name or "", "status": "failed", "reason": "некорректный PID"}
+    meta = _get_process_metadata(pid)
+    display_name = meta.get("name") or name or "Неизвестно"
+    result = {"pid": pid, "name": display_name, "status": "failed", "reason": ""}
+
+    if pid <= 4 or pid == os.getpid() or _is_protected_pid(pid, display_name):
+        result["status"] = "protected"
+        result["reason"] = "системный или собственный процесс защищён"
+        return result
+
+    if not _pid_exists(pid):
+        result["status"] = "gone"
+        result["reason"] = "процесс уже завершён"
+        return result
+
+    current_creation = meta.get("creation_time")
+    if (expected_creation_time is not None and current_creation is not None
+            and int(current_creation) != int(expected_creation_time)):
+        result["status"] = "stale"
+        result["reason"] = "PID уже принадлежит другому процессу"
+        return result
+
+    if psutil is not None:
+        try:
+            proc = psutil.Process(pid)
+            if _is_protected_pid(pid, proc.name()):
+                result["status"] = "protected"
+                result["reason"] = "системный или собственный процесс защищён"
+                return result
+            try:
+                proc.terminate()
+            except psutil.NoSuchProcess:
+                result["status"] = "killed"
+                return result
+            except psutil.AccessDenied:
+                result["status"] = "failed"
+                result["reason"] = "доступ запрещён"
+                return result
+            try:
+                proc.wait(timeout=timeout)
+                result["status"] = "killed"
+                return result
+            except psutil.TimeoutExpired:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=timeout)
+                    result["status"] = "killed"
+                    return result
+                except psutil.NoSuchProcess:
+                    result["status"] = "killed"
+                    return result
+                except Exception as kill_error:
+                    result["reason"] = str(kill_error)
+                    return result
+        except psutil.NoSuchProcess:
+            result["status"] = "killed"
+            return result
+        except Exception as ps_error:
+            result["reason"] = str(ps_error)
+
+    try:
+        k = _unlocker_kernel32()
+        h = k.OpenProcess(0x00100001, False, pid)  # SYNCHRONIZE | PROCESS_TERMINATE
+        if not h:
+            if not _pid_exists(pid):
+                result["status"] = "gone"
+                result["reason"] = "процесс уже завершён"
+            else:
+                result["reason"] = "доступ запрещён"
+            return result
+        try:
+            if not k.TerminateProcess(h, 1):
+                result["reason"] = "TerminateProcess не выполнен"
+                return result
+            wait_result = k.WaitForSingleObject(h, max(1, int(timeout * 1000)))
+            if wait_result == 0:
+                result["status"] = "killed"
+            else:
+                result["reason"] = "процесс не завершился за отведённое время"
+        finally:
+            k.CloseHandle(h)
+    except Exception as error:
+        result["reason"] = str(error)
+    return result
+
+
+def terminate_locking_processes(process_entries, timeout=2.0):
+    """Завершает процессы с проверкой PID reuse. Возвращает killed/failed/skipped."""
+    killed = []
+    failed = []
+    skipped = []
+    seen = set()
+    for entry in process_entries or []:
+        if isinstance(entry, dict):
+            if entry.get("protected"):
+                pid = entry.get("pid")
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                skipped.append({
+                    "pid": pid, "name": entry.get("name", ""),
+                    "status": "protected",
+                    "reason": "системный или собственный процесс защищён"})
+                continue
+            pid = entry.get("pid")
+            expected = entry.get("creation_time")
+            name = entry.get("name", "")
+        else:
+            pid = entry
+            expected = None
+            name = ""
+        try:
+            pid = int(pid)
+        except Exception:
+            failed.append({"pid": pid, "name": name, "status": "failed", "reason": "некорректный PID"})
+            continue
+        if pid in seen:
+            continue
+        seen.add(pid)
+        outcome = _terminate_process_verified(
+            pid, expected_creation_time=expected, timeout=timeout, name=name)
+        status = outcome.get("status")
+        if status == "killed":
+            killed.append(outcome)
+        elif status in ("protected", "stale", "gone"):
+            skipped.append(outcome)
+        else:
+            failed.append(outcome)
+    return {"killed": killed, "failed": failed, "skipped": skipped}
+
+
+def _get_file_related_pids(file_path):
+    """Процессы, чей исполняемый файл совпадает с указанным файлом."""
+    pids = set()
+    if psutil is None:
+        return pids
+    try:
+        norm_target = os.path.normcase(os.path.abspath(file_path))
+    except Exception:
+        return pids
+    own_pid = os.getpid()
+    try:
+        iterator = psutil.process_iter(['pid', 'exe'])
+    except Exception:
+        return pids
+    for proc in iterator:
+        try:
+            pid = proc.info.get('pid')
+            exe = proc.info.get('exe')
+            if not pid or pid <= 4 or pid == own_pid or not exe:
+                continue
+            if os.path.normcase(os.path.abspath(exe)) == norm_target:
+                pids.add(int(pid))
+        except Exception:
+            continue
+    return pids
+
+
+class _SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX(ctypes.Structure):
+    _fields_ = [
+        ("Object", ctypes.c_void_p),
+        ("UniqueProcessId", ctypes.c_size_t),
+        ("HandleValue", ctypes.c_size_t),
+        ("GrantedAccess", wintypes.ULONG),
+        ("CreatorBackTraceIndex", wintypes.USHORT),
+        ("ObjectTypeIndex", wintypes.USHORT),
+        ("HandleAttributes", wintypes.ULONG),
+        ("Reserved", wintypes.ULONG),
+    ]
+
+
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [
+        ("Length", wintypes.USHORT),
+        ("MaximumLength", wintypes.USHORT),
+        ("Buffer", ctypes.c_void_p),
+    ]
+
+
+def _query_system_handles_buffer():
+    ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
+    ntdll.NtQuerySystemInformation.argtypes = [
+        wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    ntdll.NtQuerySystemInformation.restype = wintypes.LONG
+    size = wintypes.ULONG(0)
+    ntdll.NtQuerySystemInformation(64, None, 0, ctypes.byref(size))
+    buf_size = max(int(size.value) + 1024 * 1024, 1024 * 1024)
+    for _ in range(6):
+        buf = ctypes.create_string_buffer(buf_size)
+        ret_len = wintypes.ULONG(0)
+        status = ntdll.NtQuerySystemInformation(64, buf, buf_size, ctypes.byref(ret_len))
+        if status == 0:
+            return buf
+        if (status & 0xFFFFFFFF) == 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
+            buf_size = max(buf_size * 2, int(ret_len.value) + 65536)
+            if buf_size > 128 * 1024 * 1024:
+                return None
+            continue
+        return None
+    return None
+
+
+def _build_device_map():
+    import string as _string
+    k = _unlocker_kernel32()
+    mapping = []
+    mask = k.GetLogicalDrives()
+    for letter in _string.ascii_uppercase:
+        if mask & (1 << (ord(letter) - 65)):
+            buf = ctypes.create_unicode_buffer(1024)
+            if k.QueryDosDeviceW(f"{letter}:", buf, 1024):
+                for target in buf[:].split("\x00"):
+                    if target:
+                        mapping.append((target.lower().rstrip("\\"), f"{letter}:"))
+    mapping.sort(key=lambda item: len(item[0]), reverse=True)
+    return mapping
+
+
+def _device_path_to_dos(name, mapping):
+    low = name.lower()
+    for device, drive in mapping:
+        if low == device or low.startswith(device + "\\"):
+            return drive + name[len(device):]
+    return None
+
+
+def _scan_file_handle_locks(target_path, progress=None, cancel=None):
+    """Находит процессы, держащие дескрипторы файла или вложенных файлов папки.
+
+    Используется SystemExtendedHandleInformation + GetFileType (пропускает
+    именованные каналы, чтобы NtQueryObject не блокировался). Возвращает
+    словарь {pid: set(путей)}. При любой ошибке возвращает {}.
+    При отмене (cancel() == True) возвращает None.
+    """
+    def _report(fraction):
+        if progress is not None:
+            try:
+                progress(fraction)
+            except Exception:
+                pass
+
+    def _cancelled():
+        if cancel is None:
+            return False
+        try:
+            return bool(cancel())
+        except Exception:
+            return False
+
+    try:
+        if _cancelled():
+            return None
+        k = _unlocker_kernel32()
+        ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
+        ntdll.NtQueryObject.argtypes = [
+            wintypes.HANDLE, wintypes.ULONG, ctypes.c_void_p,
+            wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+        ntdll.NtQueryObject.restype = wintypes.LONG
+
+        target_abs = os.path.abspath(target_path)
+        target_norm = os.path.normcase(target_abs).rstrip("\\/")
+        if not target_norm:
+            return {}
+        is_dir = os.path.isdir(target_path)
+        prefix = target_norm + "\\"
+
+        # Берём заведомо существующий файл, чтобы узнать ObjectTypeIndex для File.
+        probe_candidates = [
+            os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "win.ini"),
+            os.environ.get("COMSPEC", ""),
+            target_abs if os.path.isfile(target_abs) else "",
+        ]
+        probe = None
+        for candidate in probe_candidates:
+            if candidate and os.path.isfile(candidate):
+                probe = candidate
+                break
+        if not probe:
+            return {}
+        h_probe = k.CreateFileW(probe, 0x80000000, 7, None, 3, 0x80, None)
+        if not h_probe or h_probe == ctypes.c_void_p(-1).value:
+            return {}
+        try:
+            buf = _query_system_handles_buffer()
+            if not buf:
+                return {}
+            count = ctypes.c_size_t.from_buffer(buf, 0).value
+            header_size = 2 * ctypes.sizeof(ctypes.c_size_t)
+            if count <= 0 or header_size + count * ctypes.sizeof(_SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX) > len(buf):
+                return {}
+            entries = (_SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX * count).from_buffer(buf, header_size)
+            own_pid = os.getpid()
+            file_type_index = None
+            probe_value = int(h_probe)
+            for i in range(count):
+                entry = entries[i]
+                if int(entry.UniqueProcessId) == own_pid and int(entry.HandleValue) == probe_value:
+                    file_type_index = int(entry.ObjectTypeIndex)
+                    break
+            if file_type_index is None:
+                return {}
+
+            by_pid = {}
+            for i in range(count):
+                entry = entries[i]
+                if int(entry.ObjectTypeIndex) != file_type_index:
+                    continue
+                pid = int(entry.UniqueProcessId)
+                if pid <= 4 or pid == own_pid:
+                    continue
+                by_pid.setdefault(pid, []).append(int(entry.HandleValue))
+        finally:
+            k.CloseHandle(h_probe)
+
+        if not by_pid:
+            return {}
+        mapping = _build_device_map()
+        if not mapping:
+            return {}
+        current_process = k.GetCurrentProcess()
+        locked = {}
+        total_checked = 0
+        pid_items = list(by_pid.items())
+        total_pids = len(pid_items)
+        for pid_index, (pid, handles) in enumerate(pid_items):
+            if _cancelled():
+                return None
+            _report(pid_index / float(total_pids) if total_pids else 1.0)
+            h_proc = k.OpenProcess(0x0040, False, pid)  # PROCESS_DUP_HANDLE
+            if not h_proc:
+                continue
+            try:
+                for handle_value in handles:
+                    total_checked += 1
+                    if total_checked > 400000:
+                        _report(1.0)
+                        return locked
+                    dup = wintypes.HANDLE()
+                    if not k.DuplicateHandle(
+                            h_proc, wintypes.HANDLE(handle_value), current_process,
+                            ctypes.byref(dup), 0, False, 2):
+                        continue
+                    try:
+                        # FILE_TYPE_DISK == 1; каналы/устройства пропускаем.
+                        if k.GetFileType(dup) != 1:
+                            continue
+                        name_buf = ctypes.create_string_buffer(2048)
+                        ret_len = wintypes.ULONG(0)
+                        status = ntdll.NtQueryObject(dup, 1, name_buf, len(name_buf), ctypes.byref(ret_len))
+                        if status != 0:
+                            continue
+                        us = _UNICODE_STRING.from_buffer(name_buf)
+                        if not us.Buffer or not us.Length:
+                            continue
+                        object_name = ctypes.wstring_at(us.Buffer, us.Length // 2)
+                        if not object_name.startswith("\\Device\\"):
+                            continue
+                        dos_path = _device_path_to_dos(object_name, mapping)
+                        if not dos_path:
+                            continue
+                        norm = os.path.normcase(os.path.abspath(dos_path)).rstrip("\\/")
+                        matched = False
+                        if is_dir:
+                            matched = (norm == target_norm or norm.startswith(prefix))
+                        else:
+                            matched = (norm == target_norm)
+                        if matched:
+                            locked.setdefault(pid, set()).add(dos_path)
+                    finally:
+                        k.CloseHandle(dup)
+            finally:
+                k.CloseHandle(h_proc)
+        _report(1.0)
+        return locked
+    except Exception:
+        return {}
+
+
+def _scan_key(path):
+    try:
+        return os.path.normcase(os.path.abspath(path))
+    except Exception:
+        return str(path)
+
+
+def scan_locking_processes_detailed(target_path, max_files=UNLOCKER_MAX_FOLDER_FILES,
+                                    progress=None, cancel=None):
+    """Подробный скан блокировок: процессы, файлы, обрезка и ошибки доступа.
+
+    progress(percent, message) и cancel() опциональны и используются GUI-потоком.
+    """
+    path = target_path
+    is_folder = os.path.isdir(path)
+
+    def _emit(percent, message=""):
+        if progress is not None:
+            try:
+                progress(int(percent), message)
+            except Exception:
+                pass
+
+    def _cancelled():
+        if cancel is None:
+            return False
+        try:
+            return bool(cancel())
+        except Exception:
+            return False
+
+    def _cancelled_result():
+        return {
+            "path": path, "is_folder": is_folder, "pids": [], "processes": [],
+            "truncated": False, "access_errors": [], "target_count": 0,
+            "max_files": max_files, "cancelled": True,
+        }
+
+    _emit(0, "Подготовка к сканированию...")
+    if _cancelled():
+        return _cancelled_result()
+
+    targets = []
+    truncated = False
+    access_errors = []
+    rm_pids = set()
+    related_pids = set()
+    if is_folder:
+        _emit(5, "Сбор списка файлов...")
+        try:
+            targets, truncated, access_errors = _collect_folder_lock_targets_detailed(
+                path, max_files=max_files)
+        except Exception:
+            targets, truncated, access_errors = [], False, [path]
+        _emit(20, "Проверено файлов: %d" % len(targets))
+        if _cancelled():
+            return _cancelled_result()
+        _emit(25, "Проверка Restart Manager...")
+        rm_pids = _rm_locking_pids_for_paths(
+            targets,
+            progress=lambda fraction: _emit(25 + fraction * 20, "Проверка Restart Manager..."),
+            cancel=cancel) if targets else set()
+        if rm_pids is None:
+            return _cancelled_result()
+        _emit(47, "Поиск процессов, запущенных из папки...")
+        related_pids = _get_folder_related_pids(path)
+        related_reason = "Запущен из папки или работает с ней"
+    else:
+        _emit(25, "Проверка Restart Manager...")
+        rm_pids = _rm_locking_pids_for_paths(
+            [path], skip_system=False,
+            progress=lambda fraction: _emit(25 + fraction * 20, "Проверка Restart Manager..."),
+            cancel=cancel)
+        if rm_pids is None:
+            return _cancelled_result()
+        _emit(47, "Поиск связанных процессов...")
+        related_pids = _get_file_related_pids(path)
+        related_reason = "Исполняемый файл совпадает с целью"
+    _emit(50, "Проверка открытых дескрипторов...")
+    if _cancelled():
+        return _cancelled_result()
+    handle_locks = _scan_file_handle_locks(
+        path,
+        progress=lambda fraction: _emit(50 + fraction * 30, "Проверка открытых дескрипторов..."),
+        cancel=cancel)
+    if handle_locks is None:
+        return _cancelled_result()
+    _emit(82, "Сбор сведений о процессах...")
+    own_pid = os.getpid()
+    all_pids = set()
+    for pid in set(handle_locks) | set(rm_pids) | set(related_pids):
+        try:
+            pid = int(pid)
+        except Exception:
+            continue
+        if pid > 4 and pid != own_pid:
+            all_pids.add(pid)
+
+    processes = []
+    root_norm = os.path.normcase(os.path.abspath(path)).rstrip("\\/") if path else ""
+    root_prefix = root_norm + "\\"
+    sorted_pids = sorted(all_pids)
+    for index, pid in enumerate(sorted_pids):
+        if _cancelled():
+            return _cancelled_result()
+        _emit(85 + (index / float(len(sorted_pids))) * 14 if sorted_pids else 99,
+              "Сбор сведений о процессах...")
+        meta = _get_process_metadata(pid)
+        locked_paths = sorted(handle_locks.get(pid, set()))
+        display_locked = []
+        if is_folder and root_norm:
+            for locked_path in locked_paths:
+                norm_locked = os.path.normcase(os.path.abspath(locked_path))
+                if norm_locked == root_norm:
+                    display_locked.append(os.path.basename(root_norm) or locked_path)
+                elif norm_locked.startswith(root_prefix):
+                    display_locked.append(os.path.relpath(locked_path, path))
+                else:
+                    display_locked.append(locked_path)
+        else:
+            display_locked = list(locked_paths)
+        if not display_locked and pid in rm_pids:
+            display_locked = [os.path.basename(path.rstrip("\\/")) or path]
+        sources = []
+        if locked_paths:
+            sources.append("Дескриптор файла")
+        if pid in rm_pids:
+            sources.append("Restart Manager")
+        if pid in related_pids:
+            sources.append(related_reason)
+        protected = bool(_is_protected_pid(pid, meta.get("name")))
+        processes.append({
+            "pid": pid,
+            "name": meta.get("name") or "Неизвестно",
+            "exe": meta.get("exe") or "",
+            "creation_time": meta.get("creation_time"),
+            "locked_paths": display_locked,
+            "raw_locked_paths": locked_paths,
+            "sources": sources,
+            "protected": protected,
+        })
+    _emit(100, "Сканирование завершено")
+    return {
+        "path": path,
+        "is_folder": is_folder,
+        "pids": [entry["pid"] for entry in processes],
+        "processes": processes,
+        "truncated": bool(truncated),
+        "access_errors": list(access_errors),
+        "target_count": len(targets) if is_folder else (1 if os.path.exists(path) else 0),
+        "max_files": max_files,
+        "cancelled": False,
+    }
+
+
+def get_locking_processes(file_path):
+    """Находит процессы, блокирующие файл или папку (RM + дескрипторы + psutil)."""
+    details = scan_locking_processes_detailed(file_path)
+    _UNLOCKER_LAST_SCAN_DETAILS["key"] = _scan_key(file_path)
+    _UNLOCKER_LAST_SCAN_DETAILS["details"] = details
+    return sorted(details["pids"])
+
 
 def kill_process_force(pid):
-    """Принудительно завершает процесс через TerminateProcess (ctypes)"""
+    """Принудительно завершает процесс (с проверкой, что он действительно завершился)."""
+    outcome = _terminate_process_verified(pid)
+    return outcome.get("status") == "killed"
+
+
+def _unlocker_scan_detail_matches(path, pids):
+    """Возвращает сохранённые детали скана, если они соответствуют path и pids."""
+    details = _UNLOCKER_LAST_SCAN_DETAILS.get("details")
+    if not isinstance(details, dict) or details.get("cancelled"):
+        return None
+    if _UNLOCKER_LAST_SCAN_DETAILS.get("key") != _scan_key(path):
+        return None
     try:
-        import ctypes
-        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-        PROCESS_TERMINATE = 0x0001
-        h_process = kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
-        if not h_process:
-            return False
-        status = kernel32.TerminateProcess(h_process, 1)
-        kernel32.CloseHandle(h_process)
-        return status != 0
-    except Exception as _e:
-        return False
+        if list(details.get("pids") or []) != [int(pid) for pid in pids]:
+            return None
+    except Exception:
+        return None
+    return details
+
+
+def _unlocker_entries_for_pids(path, pids, details=None):
+    """Собирает записи процессов Unlocker из подробного скана или по PID."""
+    entries = []
+    by_pid = {}
+    if isinstance(details, dict):
+        for item in details.get("processes") or []:
+            if isinstance(item, dict):
+                try:
+                    by_pid[int(item.get("pid"))] = item
+                except Exception:
+                    continue
+    seen = set()
+    for pid in pids or []:
+        try:
+            ipid = int(pid)
+        except Exception:
+            continue
+        if ipid in seen:
+            continue
+        seen.add(ipid)
+        item = by_pid.get(ipid)
+        if isinstance(item, dict):
+            entry = dict(item)
+            entry["pid"] = ipid
+            entry.setdefault("name", "Неизвестно")
+            entry.setdefault("locked_paths", [])
+            entry.setdefault("sources", [])
+            if "protected" not in entry:
+                entry["protected"] = bool(
+                    _is_protected_pid(ipid, entry.get("name")))
+            entries.append(entry)
+        else:
+            meta = _get_process_metadata(ipid)
+            entries.append({
+                "pid": ipid,
+                "name": meta.get("name") or "Неизвестно",
+                "exe": meta.get("exe") or "",
+                "creation_time": meta.get("creation_time"),
+                "locked_paths": [],
+                "raw_locked_paths": [],
+                "sources": [],
+                "protected": bool(_is_protected_pid(ipid, meta.get("name"))),
+            })
+    return entries
+
+
+def _populate_unlocker_table(gui, path, pids, details=None):
+    """Заполняет таблицу и статус Unlocker. Возвращает список записей процессов."""
+    translate = language_manager.translate
+    entries = _unlocker_entries_for_pids(path, pids, details)
+    gui.unlocker_pids = [entry["pid"] for entry in entries]
+    gui.unlocker_processes = entries
+    table = getattr(gui, "unlocker_table", None)
+    if table is not None:
+        table.setRowCount(0)
+        table.setRowCount(len(entries))
+        for row, entry in enumerate(entries):
+            pid_item = QTableWidgetItem(str(entry.get("pid", "")))
+            pid_item.setData(Qt.UserRole, dict(entry))
+            table.setItem(row, 0, pid_item)
+            table.setItem(
+                row, 1,
+                QTableWidgetItem(str(entry.get("name") or translate("Неизвестно"))))
+            locked_paths = [
+                str(item) for item in (entry.get("locked_paths") or []) if item]
+            sources = [
+                str(item) for item in (entry.get("sources") or []) if item]
+            paths_text = ", ".join(locked_paths[:4])
+            if len(locked_paths) > 4:
+                paths_text += " …"
+            source_text = "; ".join(sources)
+            if source_text and paths_text:
+                detail_text = f"{source_text}: {paths_text}"
+            else:
+                detail_text = source_text or paths_text
+            if not detail_text:
+                if entry.get("protected"):
+                    detail_text = translate("Системный или собственный процесс")
+                else:
+                    detail_text = str(entry.get("exe") or "—")
+            table.setItem(row, 2, QTableWidgetItem(detail_text))
+            protected_text = (
+                translate("Да") if entry.get("protected") else translate("Нет"))
+            table.setItem(row, 3, QTableWidgetItem(protected_text))
+
+    status_parts = []
+    if entries:
+        status_parts.append(
+            f"{translate('Найдено процессов:')} {len(entries)}")
+    else:
+        status_parts.append(
+            translate("Процессов, блокирующих объект, не найдено."))
+    errors = []
+    if isinstance(details, dict):
+        if details.get("is_folder"):
+            target_count = details.get("target_count")
+            if target_count is not None:
+                status_parts.append(
+                    f"{translate('Проверено файлов:')} {target_count}")
+            if details.get("truncated"):
+                status_parts.append(translate(
+                    "Список файлов усечён: проверена только часть вложенных файлов."))
+        errors = details.get("access_errors") or []
+        if errors:
+            status_parts.append(
+                f"{translate('Нет доступа к объектам:')} {len(errors)}")
+    status_label = getattr(gui, "unlocker_status_label", None)
+    if status_label is not None:
+        text = " | ".join(status_parts)
+        try:
+            tooltip = text
+            if errors:
+                tooltip = text + "\n" + "\n".join(
+                    str(item) for item in errors[:10])
+            status_label.setToolTip(tooltip)
+        except Exception:
+            pass
+        status_label.setText(text)
+    return entries
+
 
 def enable_privilege(privilege_name):
     import ctypes
@@ -11487,6 +12894,59 @@ if GUI_MODE:
                     "output": "\n".join(output)[-12000:],
                 })
 
+    class WinREAssistantWorker(QThread):
+        result_ready = Signal(object)
+
+        def __init__(self, operation, api_key="", model="", problem="",
+                     action_id="", installation=None, shell="", command="",
+                     history=None, parent=None):
+            super().__init__(parent)
+            self.operation = operation
+            self.api_key = api_key
+            self.model = model
+            self.problem = problem
+            self.action_id = action_id
+            self.installation = installation or {}
+            self.shell = shell
+            self.command = command
+            self.history = list(history or [])
+
+        def run(self):
+            from winre_assistant import (
+                AssistantError, ask_groq, run_recovery_action,
+                run_shell_command)
+            try:
+                if self.operation == "analyze":
+                    result = ask_groq(
+                        self.api_key, self.model, self.problem,
+                        history=self.history)
+                elif self.operation == "command":
+                    result = run_shell_command(self.shell, self.command)
+                else:
+                    result = run_recovery_action(
+                        self.action_id, self.installation)
+                self.result_ready.emit({
+                    "success": True,
+                    "operation": self.operation,
+                    "result": result,
+                })
+            except AssistantError as error:
+                self.result_ready.emit({
+                    "success": False,
+                    "operation": self.operation,
+                    "error": str(error),
+                })
+            except Exception as error:
+                self.result_ready.emit({
+                    "success": False,
+                    "operation": self.operation,
+                    "error": "Внутренняя ошибка (%s)" % type(error).__name__,
+                })
+            finally:
+                self.api_key = ""
+                self.problem = ""
+                self.command = ""
+
     def _remember_source(widget, property_name, value):
         source = widget.property(property_name)
         if source is None:
@@ -11765,6 +13225,25 @@ if GUI_MODE:
                 self.result_signal.emit(self.loader_func())
             except Exception as error:
                 self.result_signal.emit({"error": str(error)})
+
+    class AutostartRecurrenceWorker(QThread):
+        """Проверяет только записи, сохранённые для контроля повторного появления."""
+        result_signal = Signal(object)
+
+        def __init__(self, watches, probe_func):
+            super().__init__()
+            self.watches = dict(watches or {})
+            self.probe_func = probe_func
+
+        def run(self):
+            observations = {}
+            for item_id, watch in self.watches.items():
+                try:
+                    observations[item_id] = self.probe_func(
+                        watch.get("item") or {})
+                except Exception:
+                    observations[item_id] = None
+            self.result_signal.emit({"observations": observations})
 
     class StyledButton(QPushButton):
         def __init__(self, text, color="#ffffff", parent=None):
@@ -12173,10 +13652,19 @@ if GUI_MODE:
                         base_path = os.path.abspath(".")
                         
                     mp3_path = os.path.join(base_path, "fatality.mp3")
-                    if os.path.exists(mp3_path):
-                        ctypes.windll.winmm.mciSendStringW('close fatality', None, 0, None)
-                        ctypes.windll.winmm.mciSendStringW(f'open "{mp3_path}" alias fatality', None, 0, None)
-                        ctypes.windll.winmm.mciSendStringW('play fatality', None, 0, None)
+                    _is_winre_kill = (
+                        _IS_WINPE
+                        or os.path.splitdrive(
+                            os.environ.get("SystemRoot", os.environ.get("WINDIR", ""))
+                        )[0].upper() == "X:"
+                    )
+                    if not _is_winre_kill and os.path.exists(mp3_path):
+                        try:
+                            ctypes.windll.winmm.mciSendStringW('close fatality', None, 0, None)
+                            ctypes.windll.winmm.mciSendStringW(f'open "{mp3_path}" alias fatality', None, 0, None)
+                            ctypes.windll.winmm.mciSendStringW('play fatality', None, 0, None)
+                        except Exception:
+                            pass
                     
                     self.append_log(f"[+] FATALITY! Процесс {pid} уничтожен")
                     self.refresh_processes()
@@ -13137,7 +14625,7 @@ if GUI_MODE:
             outer.setContentsMargins(12, 12, 12, 12)
             outer.setSpacing(8)
 
-            lbl_hint = QLabel("УПРАВЛЕНИЕ ТОМАМИ И НАКОПИТЕЛЯМИ [СИСТЕМНЫЙ ДИСК C: ЗАЩИЩЕН ОТ УДАЛЕНИЯ]")
+            lbl_hint = QLabel("Диски (системный C: защищён)")
             lbl_hint.setStyleSheet("color: #ffffff; font-weight: bold; letter-spacing: 1px; font-size: 11px;")
             outer.addWidget(lbl_hint)
 
@@ -14250,21 +15738,212 @@ if GUI_MODE:
             except Exception:
                 pass
 
+    class BackgroundMusicPlayer(QObject):
+        """Ненавязчивый проигрыватель фоновой музыки через Windows MCI (без QtMultimedia)."""
+
+        DEFAULT_VOLUME = 20
+        FOLDER_NAME = "музыка для фона"
+        ALIAS = "novir_bg_music"
+        track_changed = Signal(str)
+
+        def __init__(self, parent=None, enabled=True, volume=DEFAULT_VOLUME):
+            super().__init__(parent)
+            self._enabled = bool(enabled)
+            self._volume = self._clamp_volume(volume)
+            self._tracks = self._discover_tracks()
+            self._index = 0
+            self._opened = False
+            self._playing = False
+            self._mci_func = self._init_mci()
+            self._timer = QTimer(self)
+            self._timer.setInterval(2000)
+            self._timer.timeout.connect(self._poll_status)
+
+        @staticmethod
+        def _clamp_volume(value):
+            try:
+                return max(0, min(100, int(value)))
+            except Exception:
+                return BackgroundMusicPlayer.DEFAULT_VOLUME
+
+        @staticmethod
+        def _init_mci():
+            if sys.platform != "win32":
+                return None
+            try:
+                import ctypes
+                from ctypes import wintypes
+                winmm = ctypes.WinDLL("winmm", use_last_error=True)
+                fn = winmm.mciSendStringW
+                fn.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.UINT, wintypes.HANDLE]
+                fn.restype = wintypes.DWORD
+                return fn
+            except Exception:
+                return None
+
+        @classmethod
+        def _discover_tracks(cls):
+            roots = []
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass:
+                roots.append(os.path.join(meipass, cls.FOLDER_NAME))
+            if getattr(sys, "frozen", False):
+                roots.append(os.path.join(os.path.dirname(sys.executable), cls.FOLDER_NAME))
+            try:
+                roots.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), cls.FOLDER_NAME))
+            except Exception:
+                pass
+            roots.append(os.path.join(os.getcwd(), cls.FOLDER_NAME))
+            exts = (".mp3", ".wav")
+            for root in roots:
+                if not root or not os.path.isdir(root):
+                    continue
+                try:
+                    found = [
+                        os.path.join(root, name)
+                        for name in sorted(os.listdir(root), key=str.lower)
+                        if name.lower().endswith(exts) and os.path.isfile(os.path.join(root, name))
+                    ]
+                    if found:
+                        return found
+                except OSError:
+                    continue
+            return []
+
+        def _send(self, command):
+            if self._mci_func is None:
+                return 1, ""
+            try:
+                import ctypes
+                buf = ctypes.create_unicode_buffer(256)
+                code = int(self._mci_func(command, buf, len(buf), None))
+                return code, (buf.value or "").strip()
+            except Exception:
+                return 1, ""
+
+        @property
+        def available(self):
+            return bool(self._mci_func is not None and self._tracks)
+
+        @property
+        def enabled(self):
+            return bool(self._enabled)
+
+        @property
+        def volume(self):
+            return int(self._volume)
+
+        def current_track_name(self):
+            if not self._tracks:
+                return ""
+            return os.path.splitext(os.path.basename(self._tracks[self._index]))[0]
+
+        def _apply_volume(self):
+            if not self._opened:
+                return
+            mci_vol = int(round((self._volume / 100.0) * 1000.0))
+            self._send(f"setaudio {self.ALIAS} volume to {mci_vol}")
+
+        def _close_current(self):
+            if self._opened:
+                self._send(f"stop {self.ALIAS}")
+                self._send(f"close {self.ALIAS}")
+                self._opened = False
+                self._playing = False
+
+        def _play_current(self):
+            if not self.available or not self._enabled:
+                return False
+            self._close_current()
+            track_path = self._tracks[self._index].replace('"', "")
+            code, _ = self._send(f'open "{track_path}" type mpegvideo alias {self.ALIAS}')
+            if code != 0:
+                code, _ = self._send(f'open "{track_path}" alias {self.ALIAS}')
+            if code != 0:
+                self._opened = False
+                self._playing = False
+                return False
+            self._opened = True
+            self._apply_volume()
+            play_code, _ = self._send(f"play {self.ALIAS} from 0")
+            self._playing = (play_code == 0)
+            if self._playing:
+                if not self._timer.isActive():
+                    self._timer.start()
+                self.track_changed.emit(self.current_track_name())
+            else:
+                self._close_current()
+            return self._playing
+
+        def _poll_status(self):
+            if not self._enabled or not self._opened:
+                self._timer.stop()
+                return
+            code, status = self._send(f"status {self.ALIAS} mode")
+            if code != 0:
+                return
+            if status.lower() == "stopped":
+                self.next_track(auto=True)
+
+        def start_if_enabled(self):
+            if self._enabled and self.available and not self._playing:
+                self._play_current()
+
+        def set_enabled(self, enabled):
+            self._enabled = bool(enabled)
+            if self._enabled:
+                if self.available and not self._playing:
+                    self._play_current()
+            else:
+                self._timer.stop()
+                self._close_current()
+
+        def set_volume(self, volume):
+            self._volume = self._clamp_volume(volume)
+            self._apply_volume()
+
+        def next_track(self, auto=False):
+            if not self._tracks:
+                return
+            self._index = (self._index + 1) % len(self._tracks)
+            if self._enabled and self.available:
+                self._play_current()
+            else:
+                self.track_changed.emit(self.current_track_name())
+
+        def prev_track(self):
+            if not self._tracks:
+                return
+            self._index = (self._index - 1) % len(self._tracks)
+            if self._enabled and self.available:
+                self._play_current()
+            else:
+                self.track_changed.emit(self.current_track_name())
+
+        def shutdown(self):
+            try:
+                self._timer.stop()
+            except Exception:
+                pass
+            self._close_current()
+
     class NoVirGUI(QMainWindow):
         update_result = Signal(object)
         RECOVERY_ACTIONS = {"dns", "taskmgr"}
 
         def __init__(self):
             super().__init__()
-            try:
-                self.novir_custom_cursor = create_novir_custom_cursor()
-                if self.novir_custom_cursor is not None:
-                    self.setCursor(self.novir_custom_cursor)
-            except Exception:
-                pass
             self.dragPos = None
             self._display_profile = self._compute_display_profile()
             self._winre_ui = bool(self._display_profile.get("winre"))
+            self.novir_custom_cursor = None
+            if not self._winre_ui and not _IS_WINPE:
+                try:
+                    self.novir_custom_cursor = create_novir_custom_cursor()
+                    if self.novir_custom_cursor is not None:
+                        self.setCursor(self.novir_custom_cursor)
+                except Exception:
+                    pass
             if self._winre_ui:
                 self.setWindowTitle(
                     "NoVir — WINRE · Среда восстановления Windows")
@@ -14307,6 +15986,8 @@ if GUI_MODE:
             self._pin_autostart_pinned_at = ""
             self._pin_worker = None
             self._pin_dialog_open = False
+            self._autostart_recurrence_watches = {}
+            self._autostart_recurrence_worker = None
             self._autostart_offline_drive = ""
             self._autostart_offline_mounts = []
             self._autostart_offline_mounts_drive = ""
@@ -14320,11 +16001,24 @@ if GUI_MODE:
             self._pin_timer = _PinQTimer(self)
             self._pin_timer.setInterval(15000)
             self._pin_timer.timeout.connect(self._check_pinned_autostart)
+            self._recurrence_timer = QTimer(self)
+            self._recurrence_timer.setInterval(60000)
+            self._recurrence_timer.timeout.connect(
+                self._check_autostart_recurrence)
             self.worker = None
-            self.advanced_mode = False
             self._toasts = []
             self._snow_overlay = None
             self._garland_bar = None
+            _app_cfg = load_app_settings()
+            _music_enabled = bool(_app_cfg.get("bg_music_enabled", True))
+            _music_volume = _app_cfg.get("bg_music_volume", BackgroundMusicPlayer.DEFAULT_VOLUME)
+            self._bg_music = None
+            if not self._winre_ui and not _IS_WINPE and not DRY_RUN:
+                try:
+                    self._bg_music = BackgroundMusicPlayer(
+                        self, enabled=_music_enabled, volume=_music_volume)
+                except Exception:
+                    self._bg_music = None
             self.update_result.connect(self._on_update_checked)
             self.init_ui()
             if not self._winre_ui and not _IS_WINPE:
@@ -14334,13 +16028,19 @@ if GUI_MODE:
                 except Exception:
                     self._snow_overlay = None
             self._apply_display_geometry()
-            self.toggle_advanced_mode(0)
             self._load_pinned_autostart_state()
-            self._warm_queue = list(self._lazy_pages.keys())
+            self._load_autostart_recurrence_state()
+            self._warm_queue = [
+                idx for idx in self._lazy_pages.keys()
+                if not ((self._winre_ui or _IS_WINPE) and idx == 8)
+            ]
             from PySide6.QtCore import QTimer as _QTimer
             _QTimer.singleShot(1200, self._warm_up_pages)
-            if not self._winre_ui:
+            if self._bg_music is not None and self._bg_music.available and self._bg_music.enabled:
+                _QTimer.singleShot(900, self._bg_music.start_if_enabled)
+            if not self._winre_ui and not _IS_WINPE:
                 _QTimer.singleShot(2500, self._startup_autostart_scan)
+                _QTimer.singleShot(10000, self._check_autostart_recurrence)
                 _QTimer.singleShot(6000, self.check_for_updates)
 
 
@@ -14636,21 +16336,54 @@ if GUI_MODE:
             self.top_bar.setStyleSheet("border-bottom: 1px solid #333333;")
             top_layout = QHBoxLayout(self.top_bar)
             top_layout.setContentsMargins(15, 0, 15, 0)
-            
+            top_layout.setSpacing(0)
+
+            left_slot = QFrame()
+            left_slot.setFixedWidth(204)
+            left_slot.setStyleSheet("border: none;")
+            left_layout = QHBoxLayout(left_slot)
+            left_layout.setContentsMargins(0, 0, 0, 0)
+            left_layout.setSpacing(0)
+
             self.btn_back = QPushButton(language_manager.translate("< НАЗАД"))
             self.btn_back.setFixedSize(100, 30)
             self.btn_back.setStyleSheet("border: none; font-size: 14px;")
             self.btn_back.clicked.connect(lambda: self._on_top_back())
-            top_layout.addWidget(self.btn_back)
+            left_layout.addWidget(self.btn_back)
+            left_layout.addStretch()
+            top_layout.addWidget(left_slot)
 
-            top_layout.addStretch()
-            
             self.title_label = QLabel("NOVIR")
+            self.title_label.setAlignment(Qt.AlignCenter)
+            self.title_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             self.title_label.setStyleSheet("font-size: 16px; font-weight: bold; letter-spacing: 4px; border: none;")
             top_layout.addWidget(self.title_label)
-            
-            top_layout.addStretch()
 
+            right_slot = QFrame()
+            right_slot.setFixedWidth(204)
+            right_slot.setStyleSheet("border: none;")
+            right_layout = QHBoxLayout(right_slot)
+            right_layout.setContentsMargins(0, 0, 0, 0)
+            right_layout.setSpacing(0)
+
+            self.btn_ai_assistant = QPushButton(
+                language_manager.translate("ИИ АСИСТЕНТ"))
+            self.btn_ai_assistant.setFixedHeight(30)
+            self.btn_ai_assistant.setMinimumWidth(124)
+            self.btn_ai_assistant.setCursor(Qt.PointingHandCursor)
+            self.btn_ai_assistant.setToolTip(language_manager.translate(
+                "ИИ-помощник: разбор проблемы и выполнение команд "
+                "PowerShell/CMD от администратора"))
+            self.btn_ai_assistant.setStyleSheet(
+                "QPushButton { background: #000000; color: #ffffff;"
+                " border: 1px solid #ffffff; padding: 0 10px;"
+                " font-size: 11px; font-weight: bold; letter-spacing: 1px; }"
+                "QPushButton:hover { background: #ffffff; color: #000000; }"
+            )
+            self.btn_ai_assistant.clicked.connect(
+                lambda checked=False: self._open_winre_assistant())
+            right_layout.addStretch()
+            right_layout.addWidget(self.btn_ai_assistant)
 
             self.btn_minimize = QPushButton("—")
             self.btn_minimize.setFixedSize(40, 30)
@@ -14662,8 +16395,9 @@ if GUI_MODE:
             self.btn_close.setStyleSheet("border: none; font-size: 16px;")
             self.btn_close.clicked.connect(self.close)
             
-            top_layout.addWidget(self.btn_minimize)
-            top_layout.addWidget(self.btn_close)
+            right_layout.addWidget(self.btn_minimize)
+            right_layout.addWidget(self.btn_close)
+            top_layout.addWidget(right_slot)
             self.layout.addWidget(self.top_bar)
             if not self._winre_ui and not _IS_WINPE:
                 try:
@@ -14803,11 +16537,16 @@ if GUI_MODE:
             backup_action.triggered.connect(lambda checked=False: self.show_backup_manager())
             community_action = quick_actions_menu.addAction(language_manager.translate("СООБЩЕСТВО"))
             community_action.triggered.connect(lambda checked=False: self.switch_page(8))
-            if self._is_winre():
-                update_action.setEnabled(False)
-                update_action.setText("ОБНОВЛЕНИЕ НЕДОСТУПНО В WINRE")
-                community_action.setEnabled(False)
-                community_action.setText("СООБЩЕСТВО НЕДОСТУПНО В WINRE")
+            music_action = None
+            if not self._is_winre() and not _IS_WINPE and self._bg_music is not None and self._bg_music.available:
+                quick_actions_menu.addSeparator()
+                _music_on = bool(self._bg_music.enabled)
+                music_action = quick_actions_menu.addAction(
+                    language_manager.translate("Фоновая музыка: ВКЛ" if _music_on else "Фоновая музыка: ВЫКЛ"))
+                music_action.triggered.connect(lambda checked=False: self._toggle_bg_music_from_menu())
+            if self._is_winre() or _IS_WINPE:
+                update_action.setVisible(False)
+                community_action.setVisible(False)
             self._quick_action_refs = {
                 "fix_all": fix_all_action,
                 "audit": audit_action,
@@ -14816,6 +16555,8 @@ if GUI_MODE:
                 "backups": backup_action,
                 "community": community_action,
             }
+            if music_action is not None:
+                self._quick_action_refs["music"] = music_action
             self.btn_quick_actions.setMenu(quick_actions_menu)
             bottom_layout.addWidget(self.btn_quick_actions)
 
@@ -14828,7 +16569,7 @@ if GUI_MODE:
             )
             bottom_support_btn.clicked.connect(lambda checked=False: self.show_support_dialog())
             bottom_layout.addStretch()
-            if not self._is_winre():
+            if not self._is_winre() and not _IS_WINPE:
                 bottom_layout.addWidget(bottom_support_btn)
             else:
                 bottom_support_btn.hide()
@@ -14863,7 +16604,7 @@ if GUI_MODE:
             help_button.setToolTip(language_manager.translate("Справка по горячим клавишам"))
             help_button.clicked.connect(self._show_hotkeys_help)
             instruction_layout.addWidget(help_button)
-            if self._winre_ui:
+            if self._winre_ui or _IS_WINPE:
                 instruction_bar.hide()
             else:
                 self.layout.addWidget(instruction_bar)
@@ -15741,6 +17482,1173 @@ if GUI_MODE:
                     f"Не удалось перезагрузить компьютер:\n{error}\n\n"
                     "Введите в командной строке: wpeutil reboot")
 
+        def _open_winre_assistant(self):
+            from PySide6.QtWidgets import (
+                QListWidget, QListWidgetItem, QMenu, QPlainTextEdit,
+                QScrollArea, QSizePolicy)
+            from PySide6.QtCore import QPointF, QRectF, QSize, QTimer
+            from PySide6.QtGui import (
+                QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap)
+            from winre_assistant import (
+                ACTION_LABELS, DEFAULT_MODEL, discover_windows_installations,
+                is_admin_process)
+
+            tr = language_manager.translate
+            LIME = "#70e000"
+            LIME_BORDER = "#3f7a12"
+            LIME_BG = "#070c04"
+
+            def make_ai_icon(kind, color="#a8a8a8", size=18):
+                dpr = 2
+                pm = QPixmap(size * dpr, size * dpr)
+                pm.fill(Qt.transparent)
+                pm.setDevicePixelRatio(dpr)
+                p = QPainter(pm)
+                p.setRenderHint(QPainter.Antialiasing, True)
+                pen = QPen(QColor(color), 1.55)
+                pen.setCapStyle(Qt.RoundCap)
+                pen.setJoinStyle(Qt.RoundJoin)
+                p.setPen(pen)
+                p.setBrush(Qt.NoBrush)
+                s = float(size)
+                if kind == "sidebar":
+                    p.drawRoundedRect(QRectF(2.2, 3.0, s - 4.4, s - 6.0), 2.6, 2.6)
+                    p.drawLine(QPointF(s * 0.36, 3.2), QPointF(s * 0.36, s - 3.2))
+                elif kind == "power":
+                    p.drawArc(QRectF(3.5, 4.0, s - 7.0, s - 7.0), 125 * 16, 290 * 16)
+                    p.drawLine(QPointF(s * 0.5, 2.2), QPointF(s * 0.5, s * 0.48))
+                elif kind == "disk":
+                    path = QPainterPath()
+                    path.moveTo(4.0, s * 0.34)
+                    path.lineTo(s - 4.0, s * 0.34)
+                    path.lineTo(s - 2.6, s * 0.62)
+                    path.lineTo(s - 2.6, s - 3.2)
+                    path.lineTo(2.6, s - 3.2)
+                    path.lineTo(2.6, s * 0.62)
+                    path.closeSubpath()
+                    p.drawPath(path)
+                    p.drawLine(QPointF(2.8, s * 0.63), QPointF(s - 2.8, s * 0.63))
+                    p.drawPoint(QPointF(s - 5.4, s * 0.74))
+                elif kind == "layers":
+                    for dy in (-3.2, 0.0, 3.2):
+                        cy = s * 0.5 + dy
+                        if dy == -3.2:
+                            poly = QPainterPath(QPointF(s * 0.5, cy - 2.8))
+                            poly.lineTo(s - 3.2, cy)
+                            poly.lineTo(s * 0.5, cy + 2.8)
+                            poly.lineTo(3.2, cy)
+                            poly.closeSubpath()
+                            p.drawPath(poly)
+                        else:
+                            p.drawLine(QPointF(3.2, cy), QPointF(s * 0.5, cy + 2.8))
+                            p.drawLine(QPointF(s * 0.5, cy + 2.8), QPointF(s - 3.2, cy))
+                elif kind == "clock":
+                    p.drawEllipse(QRectF(2.8, 2.8, s - 5.6, s - 5.6))
+                    p.drawLine(QPointF(s * 0.5, 5.6), QPointF(s * 0.5, s * 0.52))
+                    p.drawLine(QPointF(s * 0.5, s * 0.52), QPointF(s * 0.68, s * 0.64))
+                elif kind == "sparkle":
+                    cx, cy = s * 0.48, s * 0.52
+                    r1, r2 = s * 0.34, s * 0.11
+                    path = QPainterPath()
+                    for i in range(8):
+                        ang = i * 3.14159265 / 4.0 - 3.14159265 / 2.0
+                        rr = r1 if i % 2 == 0 else r2
+                        pt = QPointF(cx + rr * (0.0 if i in (0, 4) else (1.0 if i in (1, 2, 3) else -1.0)) * (0.7071 if i % 2 else 1.0),
+                                     cy + rr * (0.0 if i in (2, 6) else (1.0 if i in (3, 4, 5) else -1.0)) * (0.7071 if i % 2 else 1.0))
+                        if i == 0:
+                            path.moveTo(pt)
+                        else:
+                            path.lineTo(pt)
+                    path.closeSubpath()
+                    p.drawPath(path)
+                    p.drawPoint(QPointF(s * 0.80, s * 0.22))
+                elif kind == "terminal":
+                    p.drawRoundedRect(QRectF(2.2, 3.4, s - 4.4, s - 6.8), 2.4, 2.4)
+                    p.drawLine(QPointF(5.2, 6.8), QPointF(7.8, s * 0.5))
+                    p.drawLine(QPointF(7.8, s * 0.5), QPointF(5.2, s - 6.8))
+                    p.drawLine(QPointF(9.4, s - 6.8), QPointF(12.8, s - 6.8))
+                elif kind == "signal":
+                    heights = (0.24, 0.42, 0.62, 0.82)
+                    for idx, frac in enumerate(heights):
+                        x = 3.2 + idx * 3.6
+                        pen_bar = QPen(QColor(color if idx < 2 else "#525252"), 2.0)
+                        pen_bar.setCapStyle(Qt.RoundCap)
+                        p.setPen(pen_bar)
+                        p.drawLine(QPointF(x, s - 3.2), QPointF(x, s - 3.2 - (s - 6.2) * frac))
+                elif kind == "shield":
+                    sh = QPainterPath(QPointF(s * 0.5, 2.4))
+                    sh.lineTo(s - 3.4, 4.6)
+                    sh.lineTo(s - 3.6, s * 0.54)
+                    sh.quadTo(QPointF(s * 0.5, s - 2.2), QPointF(s * 0.5, s - 2.2))
+                    sh.quadTo(QPointF(3.6, s * 0.54), QPointF(3.6, s * 0.54))
+                    sh.lineTo(3.4, 4.6)
+                    sh.closeSubpath()
+                    p.drawPath(sh)
+                    p.drawLine(QPointF(s * 0.35, s * 0.52), QPointF(s * 0.46, s * 0.64))
+                    p.drawLine(QPointF(s * 0.46, s * 0.64), QPointF(s * 0.68, s * 0.40))
+                elif kind == "arrow_up":
+                    pen_a = QPen(QColor(color), 2.1)
+                    pen_a.setCapStyle(Qt.RoundCap)
+                    pen_a.setJoinStyle(Qt.RoundJoin)
+                    p.setPen(pen_a)
+                    p.drawLine(QPointF(s * 0.5, s - 4.0), QPointF(s * 0.5, 4.2))
+                    p.drawLine(QPointF(s * 0.5 - 4.4, 8.8), QPointF(s * 0.5, 4.2))
+                    p.drawLine(QPointF(s * 0.5 + 4.4, 8.8), QPointF(s * 0.5, 4.2))
+                p.end()
+                return pm
+
+            class AssistantDialog(QDialog):
+                busy = False
+
+                def reject(self):
+                    if not self.busy:
+                        super().reject()
+
+                def closeEvent(self, event):
+                    if self.busy:
+                        event.ignore()
+                    else:
+                        super().closeEvent(event)
+
+            class AssistantResultBridge(QObject):
+                def __init__(self, result_callback, finish_callback, parent=None):
+                    super().__init__(parent)
+                    self.result_callback = result_callback
+                    self.finish_callback = finish_callback
+
+                @Slot(object)
+                def handle_result(self, response):
+                    self.result_callback(response)
+
+                @Slot()
+                def handle_finished(self):
+                    self.finish_callback()
+
+            class ComposerEdit(QPlainTextEdit):
+                submit_requested = Signal()
+
+                def keyPressEvent(self, event):
+                    if (event.key() in (Qt.Key_Return, Qt.Key_Enter)
+                            and not (event.modifiers() & Qt.ShiftModifier)):
+                        self.submit_requested.emit()
+                        event.accept()
+                        return
+                    super().keyPressEvent(event)
+
+            class ElidedLabel(QLabel):
+                def __init__(self, text="", parent=None):
+                    super().__init__(text, parent)
+                    self._full_text = text
+
+                def setFullText(self, text):
+                    self._full_text = text
+                    self._update_elide()
+
+                def resizeEvent(self, event):
+                    super().resizeEvent(event)
+                    self._update_elide()
+
+                def _update_elide(self):
+                    w = max(40, self.width())
+                    elided = self.fontMetrics().elidedText(
+                        self._full_text, Qt.ElideRight, w)
+                    super().setText(elided)
+
+            dialog = AssistantDialog(self)
+            dialog.setWindowTitle("NoVirAI")
+            dialog.setMinimumSize(740, 560)
+            dialog.resize(920, 670)
+            dialog.setAttribute(Qt.WA_DeleteOnClose, False)
+            dialog.setStyleSheet(
+                "QDialog { background: #000000; color: #f2f2f2;"
+                " font-family: 'Segoe UI', 'Inter', sans-serif; }"
+                "QDialog QWidget { font-family: 'Segoe UI', 'Inter', sans-serif; }"
+                "QLabel { color: #f2f2f2; background: transparent; border: none;"
+                " font-family: 'Segoe UI', 'Inter', sans-serif; }"
+                "QPushButton { font-family: 'Segoe UI', 'Inter', sans-serif; }"
+                "QMenu { background: #0c0c0c; color: #e8e8e8;"
+                " border: 1px solid #262626; border-radius: 10px; padding: 6px; }"
+                "QMenu::item { padding: 7px 14px; border-radius: 6px; font-size: 12px; }"
+                "QMenu::item:selected { background: #1a1a1a; color: #ffffff; }"
+                "QMenu::separator { height: 1px; background: #1f1f1f; margin: 4px 6px; }"
+                "QScrollBar:vertical { background: transparent; width: 7px; margin: 0; }"
+                "QScrollBar::handle:vertical { background: #303030;"
+                " border-radius: 3px; min-height: 24px; }"
+                "QScrollBar::handle:vertical:hover { background: #4a4a4a; }"
+                "QScrollBar::add-line, QScrollBar::sub-line { height: 0; }"
+            )
+
+            outer_layout = QHBoxLayout(dialog)
+            outer_layout.setContentsMargins(0, 0, 0, 0)
+            outer_layout.setSpacing(0)
+
+            # Real collapsible session chat history sidebar
+            sidebar = QFrame()
+            sidebar.setObjectName("AiSidebar")
+            sidebar.setFixedWidth(226)
+            sidebar.setVisible(False)
+            sidebar.setStyleSheet(
+                "QFrame#AiSidebar { background: #060606;"
+                " border-right: 1px solid #1a1a1a; }"
+                "QListWidget { background: transparent; border: none;"
+                " outline: none; font-size: 12px; color: #cfcfcf; }"
+                "QListWidget::item { padding: 8px 10px; border-radius: 8px;"
+                " margin: 2px 0; }"
+                "QListWidget::item:hover { background: #121212; color: #ffffff; }"
+                "QListWidget::item:selected { background: #182012; color: #ffffff;"
+                " border: 1px solid #2f5510; }"
+            )
+            sb_layout = QVBoxLayout(sidebar)
+            sb_layout.setContentsMargins(12, 16, 12, 14)
+            sb_layout.setSpacing(10)
+            sb_title = QLabel(tr("Чаты сессии"))
+            sb_title.setStyleSheet(
+                "QLabel { background: transparent; border: none; color: #7a7a7a;"
+                " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                " font-size: 11px; font-weight: 600; padding-left: 4px; }"
+            )
+            sb_layout.addWidget(sb_title)
+            chat_list = QListWidget()
+            sb_layout.addWidget(chat_list, 1)
+            sb_hint = QLabel(tr("История очищается при закрытии окна"))
+            sb_hint.setWordWrap(True)
+            sb_hint.setStyleSheet(
+                "QLabel { background: transparent; border: none; color: #525252;"
+                " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                " font-size: 10px; padding: 0 4px; }"
+            )
+            sb_layout.addWidget(sb_hint)
+            outer_layout.addWidget(sidebar)
+
+            main_wrap = QWidget()
+            main_wrap.setStyleSheet("background: #000000;")
+            root = QVBoxLayout(main_wrap)
+            root.setContentsMargins(20, 14, 20, 18)
+            root.setSpacing(10)
+            outer_layout.addWidget(main_wrap, 1)
+
+            # Top header: sidebar toggle + NoVirAI brand | + Новый чат pill
+            header = QHBoxLayout()
+            header.setSpacing(10)
+            sidebar_btn = QPushButton()
+            sidebar_btn.setFixedSize(32, 32)
+            sidebar_btn.setCursor(Qt.PointingHandCursor)
+            sidebar_btn.setToolTip(tr("История чатов"))
+            sidebar_btn.setIcon(QIcon(make_ai_icon("sidebar", "#a8a8a8", 18)))
+            sidebar_btn.setIconSize(QSize(18, 18))
+            sidebar_btn.setStyleSheet(
+                "QPushButton { background: transparent; border: none;"
+                " border-radius: 8px; padding: 0; }"
+                "QPushButton:hover { background: #141414; }"
+            )
+            header.addWidget(sidebar_btn)
+
+            brand = QLabel(
+                "NoVir<span style='color:" + LIME + ";'>AI</span>")
+            brand.setTextFormat(Qt.RichText)
+            brand.setStyleSheet(
+                "QLabel { background: transparent; border: none; color: #f5f5f5;"
+                " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                " font-size: 20px; font-weight: 800; letter-spacing: -0.4px; }"
+            )
+            header.addWidget(brand)
+            header.addStretch(1)
+
+            new_chat_button = QPushButton("+  " + tr("Новый чат"))
+            new_chat_button.setCursor(Qt.PointingHandCursor)
+            new_chat_button.setStyleSheet(
+                "QPushButton { background: #050505; color: #b8b8b8;"
+                " border: 1px solid #242424; border-radius: 18px;"
+                " padding: 7px 16px; font-size: 13px; font-weight: 500; }"
+                "QPushButton:hover { color: #ffffff; background: #121212;"
+                " border-color: #3d3d3d; }"
+                "QPushButton:disabled { color: #4d4d4d; border-color: #191919; }"
+            )
+            header.addWidget(new_chat_button)
+            root.addLayout(header)
+
+            stack = QStackedWidget()
+            root.addWidget(stack, 1)
+
+            welcome_page = QWidget()
+            welcome_layout = QVBoxLayout(welcome_page)
+            welcome_layout.setContentsMargins(6, 0, 6, 0)
+            welcome_layout.setSpacing(0)
+            welcome_layout.addStretch(2)
+
+            heading = QLabel(tr("Что чиним сегодня?"))
+            heading.setAlignment(Qt.AlignCenter)
+            heading.setStyleSheet(
+                "QLabel { background: transparent; border: none; color: #ffffff;"
+                " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                " font-size: 32px; font-weight: 800;"
+                " letter-spacing: -0.5px; padding: 0 0 26px 0; }"
+            )
+            welcome_layout.addWidget(heading)
+
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(14)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+            welcome_layout.addLayout(grid)
+            welcome_layout.addStretch(3)
+            stack.addWidget(welcome_page)
+
+            def make_quick_card(icon_kind, title_text, subtitle_text,
+                                prompt_text, featured=False):
+                card_button = QPushButton()
+                card_button.setCursor(Qt.PointingHandCursor)
+                card_button.setMinimumHeight(82)
+                card_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                if featured:
+                    base_bg, base_border = LIME_BG, LIME_BORDER
+                    hover_bg, hover_border = "#0c1406", LIME
+                    ico_color, ico_border, ico_bg = LIME, LIME_BORDER, "#0d1606"
+                else:
+                    base_bg, base_border = "#050505", "#1c1c1c"
+                    hover_bg, hover_border = "#0d0d0d", LIME_BORDER
+                    ico_color, ico_border, ico_bg = "#8c8c8c", "#262626", "#101010"
+                card_button.setStyleSheet(
+                    "QPushButton { background: %s; border: 1px solid %s;"
+                    " border-radius: 16px; padding: 0; text-align: left; }"
+                    "QPushButton:hover { background: %s; border-color: %s; }"
+                    "QPushButton:pressed { background: #141414; }"
+                    "QPushButton:disabled { background: #040404;"
+                    " border-color: #161616; }"
+                    % (base_bg, base_border, hover_bg, hover_border)
+                )
+                inner = QHBoxLayout(card_button)
+                inner.setContentsMargins(18, 12, 18, 12)
+                inner.setSpacing(14)
+                icon_label = QLabel()
+                icon_label.setFixedSize(40, 40)
+                icon_label.setAlignment(Qt.AlignCenter)
+                icon_label.setPixmap(make_ai_icon(icon_kind, ico_color, 20))
+                icon_label.setStyleSheet(
+                    "QLabel { background: %s; border: 1px solid %s;"
+                    " border-radius: 20px; }" % (ico_bg, ico_border)
+                )
+                icon_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                texts = QVBoxLayout()
+                texts.setContentsMargins(0, 0, 0, 0)
+                texts.setSpacing(3)
+                title_label = QLabel(tr(title_text))
+                title_label.setStyleSheet(
+                    "QLabel { background: transparent; border: none;"
+                    " color: #f5f5f5;"
+                    " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                    " font-size: 14px; font-weight: 700; }"
+                )
+                title_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                subtitle_label = ElidedLabel(tr(subtitle_text))
+                subtitle_label.setStyleSheet(
+                    "QLabel { background: transparent; border: none;"
+                    " color: #6f6f6f;"
+                    " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                    " font-size: 12px; }"
+                )
+                subtitle_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+                subtitle_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                texts.addWidget(title_label)
+                texts.addWidget(subtitle_label)
+                inner.addWidget(icon_label)
+                inner.addLayout(texts, 1)
+                card_button.clicked.connect(
+                    lambda checked=False, prompt=prompt_text:
+                    choose_prompt(tr(prompt)))
+                return card_button
+
+            quick_cards = [
+                ("power", "Восстановить загрузку",
+                 "Найду причину и починю загрузчик",
+                 "Windows не загружается. Найди причину и помоги восстановить загрузку.",
+                 True),
+                ("disk", "Проверить диск и файлы",
+                 "CHKDSK, SFC и DISM без запуска Windows",
+                 "Проверь диск и системные файлы Windows без запуска Windows. "
+                 "Предложи безопасные команды.",
+                 False),
+                ("layers", "Проверить автозапуск",
+                 "Покажу, что стартует вместе с Windows",
+                 "Проверь автозапуск Windows: покажи, что стартует вместе с системой, "
+                 "и предложи команды PowerShell или CMD.",
+                 False),
+                ("clock", "Задачи и службы",
+                 "Найду те, что запускают чужие программы",
+                 "Проверь задачи и службы Windows. Найди подозрительные задачи и "
+                 "службы, которые запускают чужие программы.",
+                 False),
+            ]
+            for index, (icon_kind, title_text, subtitle_text, prompt_text, featured) in enumerate(quick_cards):
+                grid.addWidget(
+                    make_quick_card(
+                        icon_kind, title_text, subtitle_text, prompt_text,
+                        featured=featured),
+                    index // 2, index % 2)
+
+            chat_page = QWidget()
+            chat_layout = QVBoxLayout(chat_page)
+            chat_layout.setContentsMargins(0, 0, 0, 0)
+            chat_layout.setSpacing(0)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setStyleSheet(
+                "QScrollArea { border: none; background: transparent; }"
+                "QScrollArea > QWidget > QWidget { background: transparent; }"
+            )
+            transcript = QWidget()
+            transcript.setStyleSheet("background: transparent;")
+            transcript_layout = QVBoxLayout(transcript)
+            transcript_layout.setContentsMargins(4, 10, 4, 12)
+            transcript_layout.setSpacing(12)
+            transcript_layout.setAlignment(Qt.AlignTop)
+            scroll.setWidget(transcript)
+            chat_layout.addWidget(scroll)
+            stack.addWidget(chat_page)
+            stack.setCurrentIndex(0)
+
+            # Bottom rounded composer matching reference screenshot
+            composer = QFrame()
+            composer.setObjectName("Composer")
+            composer.setStyleSheet(
+                "QFrame#Composer { background: #070707;"
+                " border: 1px solid #1f1f1f; border-radius: 20px; }"
+            )
+            composer_layout = QVBoxLayout(composer)
+            composer_layout.setContentsMargins(18, 12, 14, 12)
+            composer_layout.setSpacing(6)
+
+            problem = ComposerEdit()
+            problem.setPlaceholderText(
+                tr("Windows не загружается. Найди причину и восстанови загрузку"))
+            problem.setFixedHeight(64)
+            problem.setStyleSheet(
+                "QPlainTextEdit { background: transparent; color: #f5f5f5;"
+                " border: none; font-size: 14px; font-weight: 500; padding: 2px;"
+                " selection-background-color: #2f5510; selection-color: #ffffff; }"
+            )
+            composer_layout.addWidget(problem)
+
+            installations = discover_windows_installations()
+            current_state = {
+                "mode": "analyze",
+                "install_root": installations[0]["root"] if installations else "",
+                "history": [],
+                "entries": [],
+            }
+            sessions = []
+            active_session = {"index": -1}
+
+            pill_qss = (
+                "QPushButton { background: transparent; color: #9a9a9a;"
+                " border: none; border-radius: 8px;"
+                " padding: 5px 8px; font-size: 12px; font-weight: 500; }"
+                "QPushButton:hover { background: #141414; color: #f0f0f0; }"
+                "QPushButton:disabled { color: #444444; }"
+            )
+
+            footer = QHBoxLayout()
+            footer.setSpacing(6)
+
+            # 1) Core pill (shows active Groq engine info, no fake model switch)
+            core_btn = QPushButton("Core  ⌄")
+            core_btn.setCursor(Qt.PointingHandCursor)
+            core_btn.setIcon(QIcon(make_ai_icon("sparkle", "#8e8e8e", 16)))
+            core_btn.setIconSize(QSize(15, 15))
+            core_btn.setToolTip(tr("Модель: ") + DEFAULT_MODEL)
+            core_btn.setStyleSheet(pill_qss)
+
+            # 2) Shell / Mode pill (Разбор / PowerShell / CMD)
+            mode_btn = QPushButton(tr("Разбор") + "  ⌄")
+            mode_btn.setCursor(Qt.PointingHandCursor)
+            mode_btn.setIcon(QIcon(make_ai_icon("terminal", "#8e8e8e", 16)))
+            mode_btn.setIconSize(QSize(15, 15))
+            mode_btn.setToolTip(tr("Режим отправки"))
+            mode_btn.setStyleSheet(pill_qss)
+
+            # 3) Network / Signal pill (runs WinRE network setup)
+            network_btn = QPushButton("⌄")
+            network_btn.setCursor(Qt.PointingHandCursor)
+            network_btn.setIcon(QIcon(make_ai_icon("signal", "#8e8e8e", 16)))
+            network_btn.setIconSize(QSize(16, 16))
+            network_btn.setToolTip(tr("Сеть WinRE"))
+            network_btn.setStyleSheet(pill_qss)
+
+            # 4) Shield / Installation & admin status pill
+            shield_btn = QPushButton("⌄")
+            shield_btn.setCursor(Qt.PointingHandCursor)
+            shield_btn.setIcon(QIcon(make_ai_icon("shield", "#8e8e8e", 16)))
+            shield_btn.setIconSize(QSize(16, 16))
+            shield_btn.setToolTip(tr("Установка Windows и безопасность"))
+            shield_btn.setStyleSheet(pill_qss)
+
+            send_button = QPushButton()
+            send_button.setFixedSize(40, 40)
+            send_button.setCursor(Qt.PointingHandCursor)
+            send_button.setToolTip(tr("Отправить"))
+            send_button.setIcon(QIcon(make_ai_icon("arrow_up", "#000000", 18)))
+            send_button.setIconSize(QSize(18, 18))
+            send_button.setStyleSheet(
+                "QPushButton { background: #f2f2f2; color: #000000; border: none;"
+                " border-radius: 20px; padding: 0; }"
+                "QPushButton:hover { background: #ffffff; }"
+                "QPushButton:disabled { background: #262626; }"
+            )
+
+            footer.addWidget(core_btn)
+            footer.addWidget(mode_btn)
+            footer.addWidget(network_btn)
+            footer.addWidget(shield_btn)
+            footer.addStretch(1)
+            footer.addWidget(send_button)
+            composer_layout.addLayout(footer)
+            root.addWidget(composer)
+
+            worker_state = {"worker": None, "bridge": None, "pending": None}
+
+            def update_send_state():
+                enabled = not dialog.busy and bool(problem.toPlainText().strip())
+                send_button.setEnabled(enabled)
+                send_button.setIcon(QIcon(make_ai_icon(
+                    "arrow_up", "#000000" if enabled else "#666666", 18)))
+
+            def set_mode(new_mode):
+                current_state["mode"] = new_mode
+                if new_mode == "powershell":
+                    mode_btn.setText("PowerShell  ⌄")
+                    problem.setPlaceholderText(tr("Введите команду PowerShell..."))
+                elif new_mode == "cmd":
+                    mode_btn.setText("CMD  ⌄")
+                    problem.setPlaceholderText(tr("Введите команду CMD..."))
+                else:
+                    mode_btn.setText(tr("Разбор") + "  ⌄")
+                    problem.setPlaceholderText(
+                        tr("Windows не загружается. Найди причину и восстанови загрузку"))
+
+            def open_core_menu():
+                menu = QMenu(dialog)
+                key_src = ("GROQ_API_KEY (env)"
+                           if os.environ.get("GROQ_API_KEY", "").strip()
+                           else "Embedded XROS")
+                a1 = menu.addAction("NoVir Core · " + DEFAULT_MODEL)
+                a1.setEnabled(False)
+                a2 = menu.addAction(tr("Режим: потоковый JSON (Groq)"))
+                a2.setEnabled(False)
+                a3 = menu.addAction(tr("Ключ: ") + key_src)
+                a3.setEnabled(False)
+                menu.addSeparator()
+                a4 = menu.addAction(tr("Память диалога: последние 8 сообщений (вкл. вывод команд)"))
+                a4.setEnabled(False)
+                menu.exec(core_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
+
+            def open_mode_menu():
+                menu = QMenu(dialog)
+                for key, label in (
+                        ("analyze", tr("Разбор (ИИ)")),
+                        ("powershell", "PowerShell"),
+                        ("cmd", "CMD")):
+                    prefix = "● " if current_state["mode"] == key else "   "
+                    act = menu.addAction(prefix + label)
+                    act.triggered.connect(lambda checked=False, m=key: set_mode(m))
+                menu.exec(mode_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
+
+            def open_network_menu():
+                menu = QMenu(dialog)
+                act = menu.addAction(tr("Настроить сеть WinRE (драйверы + связь)"))
+                act.setEnabled(not dialog.busy)
+                act.triggered.connect(lambda checked=False: initialize_network())
+                menu.exec(network_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
+
+            def refresh_installations():
+                nonlocal installations
+                installations = discover_windows_installations()
+                if installations:
+                    roots = [it["root"] for it in installations]
+                    if current_state["install_root"] not in roots:
+                        current_state["install_root"] = installations[0]["root"]
+                else:
+                    current_state["install_root"] = ""
+
+            def open_shield_menu():
+                menu = QMenu(dialog)
+                admin_txt = (tr("Права: Администратор")
+                             if is_admin_process()
+                             else tr("Права: Без администратора"))
+                adm = menu.addAction(admin_txt)
+                adm.setEnabled(False)
+                note = menu.addAction(tr("Команды выполняются только после подтверждения"))
+                note.setEnabled(False)
+                menu.addSeparator()
+                if installations:
+                    for inst in installations:
+                        r = inst["root"]
+                        prefix = "● " if current_state["install_root"] == r else "   "
+                        act = menu.addAction(
+                            prefix + "%s (%s)" % (inst["windows_dir"], r[:2]))
+                        act.triggered.connect(
+                            lambda checked=False, root_val=r:
+                            current_state.__setitem__("install_root", root_val))
+                else:
+                    empty = menu.addAction(tr("Установка Windows не найдена"))
+                    empty.setEnabled(False)
+                menu.addSeparator()
+                ref = menu.addAction(tr("Обновить список установок Windows"))
+                ref.triggered.connect(lambda checked=False: refresh_installations())
+                menu.exec(shield_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
+
+            def scroll_to_bottom():
+                def scroll_now():
+                    bar = scroll.verticalScrollBar()
+                    bar.setValue(bar.maximum())
+                QTimer.singleShot(0, scroll_now)
+
+            def remove_transcript_widget(widget):
+                if widget is None:
+                    return
+                try:
+                    transcript_layout.removeWidget(widget)
+                    widget.setParent(None)
+                    widget.deleteLater()
+                except RuntimeError:
+                    pass
+
+            def add_user_message(text, record=True):
+                if record:
+                    current_state["entries"].append(("user", text))
+                wrapper = QWidget()
+                wrapper.setStyleSheet("background: transparent;")
+                row = QHBoxLayout(wrapper)
+                row.setContentsMargins(70, 0, 0, 0)
+                row.addStretch(1)
+                bubble = QLabel(text)
+                bubble.setTextFormat(Qt.PlainText)
+                bubble.setWordWrap(True)
+                bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                bubble.setMaximumWidth(620)
+                bubble.setStyleSheet(
+                    "QLabel { background: #141414; color: #f5f5f5;"
+                    " border: 1px solid #2a2a2a; border-radius: 14px;"
+                    " padding: 10px 14px; font-size: 13px; }"
+                )
+                row.addWidget(bubble)
+                transcript_layout.addWidget(wrapper)
+                scroll_to_bottom()
+
+            def add_assistant_message(text, muted=False, record=True):
+                if record and not muted:
+                    current_state["entries"].append(("assistant", text))
+                elif record and muted and text != tr("Выполняется…"):
+                    current_state["entries"].append(("muted", text))
+                label = QLabel(text)
+                label.setTextFormat(Qt.PlainText)
+                label.setWordWrap(True)
+                label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                color = "#8c8c8c" if muted else "#f0f0f0"
+                label.setStyleSheet(
+                    "QLabel { color: %s; font-size: 13px; padding: 2px 6px;"
+                    " background: transparent; border: none; }" % color
+                )
+                transcript_layout.addWidget(label)
+                scroll_to_bottom()
+                return label
+
+            def add_transcript_widget(widget):
+                transcript_layout.addWidget(widget)
+                scroll_to_bottom()
+
+            def add_output_block(title, details, record=True):
+                if record:
+                    current_state["entries"].append(("output", (title, details)))
+                container = QFrame()
+                container.setObjectName("OutputBlock")
+                container.setStyleSheet(
+                    "QFrame#OutputBlock { background: #070707;"
+                    " border: 1px solid #242424; border-radius: 12px; }"
+                )
+                column = QVBoxLayout(container)
+                column.setContentsMargins(12, 10, 12, 10)
+                column.setSpacing(6)
+                header_row = QHBoxLayout()
+                header_row.setContentsMargins(0, 0, 0, 0)
+                title_label = QLabel(title)
+                title_label.setTextFormat(Qt.PlainText)
+                title_label.setStyleSheet(
+                    "QLabel { color: #d8d8d8; font-size: 11px; font-weight: 700;"
+                    " font-family: 'Segoe UI', 'Inter', sans-serif;"
+                    " letter-spacing: 0.4px; background: transparent; border: none; }"
+                )
+                header_row.addWidget(title_label)
+                header_row.addStretch(1)
+                analyze_out_btn = QPushButton(tr("Разобрать вывод") + " →")
+                analyze_out_btn.setCursor(Qt.PointingHandCursor)
+                analyze_out_btn.setStyleSheet(
+                    "QPushButton { background: transparent; color: %s;"
+                    " border: 1px solid %s; border-radius: 8px;"
+                    " padding: 3px 9px; font-size: 11px; font-weight: 600;"
+                    " font-family: 'Segoe UI', 'Inter', sans-serif; }"
+                    "QPushButton:hover { background: #0f1708; color: #ffffff;"
+                    " border-color: %s; }"
+                    "QPushButton:disabled { color: #555555; border-color: #1f1f1f; }"
+                    % (LIME, LIME_BORDER, LIME)
+                )
+                analyze_out_btn.clicked.connect(
+                    lambda checked=False: choose_prompt(
+                        tr("Проанализируй вывод последней выполненной команды/действия и предложи следующий шаг.")))
+                header_row.addWidget(analyze_out_btn)
+                column.addLayout(header_row)
+                viewer = QPlainTextEdit()
+                viewer.setReadOnly(True)
+                viewer.setPlainText(details or "")
+                viewer.setLineWrapMode(QPlainTextEdit.NoWrap)
+                viewer.setTextInteractionFlags(
+                    Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+                viewer.setStyleSheet(
+                    "QPlainTextEdit { background: #020202; color: #e8e8e8;"
+                    " border: 1px solid #1e1e1e; border-radius: 8px;"
+                    " font-family: Consolas, 'Courier New', monospace;"
+                    " font-size: 12px; padding: 8px;"
+                    " selection-background-color: #2f5510;"
+                    " selection-color: #ffffff; }"
+                    "QScrollBar:horizontal, QScrollBar:vertical {"
+                    " background: #020202; width: 7px; height: 7px; margin: 0; }"
+                    "QScrollBar::handle:horizontal, QScrollBar::handle:vertical {"
+                    " background: #383838; border-radius: 3px;"
+                    " min-width: 24px; min-height: 24px; }"
+                    "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
+                    "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }"
+                )
+                lines = (details or "").splitlines() or [""]
+                visible_lines = min(max(len(lines), 2), 14)
+                viewer.setFixedHeight(min(max(20 + visible_lines * 17, 64), 260))
+                column.addWidget(viewer)
+                transcript_layout.addWidget(container)
+                scroll_to_bottom()
+                return container
+
+            def clear_pending():
+                pending = worker_state.get("pending")
+                worker_state["pending"] = None
+                remove_transcript_widget(pending)
+
+            def switch_to_chat():
+                if stack.currentWidget() is not chat_page:
+                    stack.setCurrentWidget(chat_page)
+
+            def make_section_label(text):
+                label = QLabel(text)
+                label.setStyleSheet(
+                    "QLabel { color: #8c8c8c; font-size: 10px; font-weight: 700;"
+                    " letter-spacing: 0.8px; background: transparent; border: none; }"
+                )
+                return label
+
+            def build_recommendation_card(recommendation, record=True):
+                actions = recommendation.get("actions", [])
+                commands = recommendation.get("commands", [])
+                if not actions and not commands:
+                    return None
+                if record:
+                    current_state["entries"].append(("rec", recommendation))
+                card = QFrame()
+                card.setObjectName("AssistantCard")
+                card.setStyleSheet(
+                    "QFrame#AssistantCard { background: #060606;"
+                    " border: 1px solid #222222; border-radius: 14px; }"
+                )
+                card_layout = QVBoxLayout(card)
+                card_layout.setContentsMargins(14, 12, 14, 14)
+                card_layout.setSpacing(8)
+                if actions:
+                    card_layout.addWidget(make_section_label(tr("Действия")))
+                    for action in actions:
+                        action_button = QPushButton("▸  " + tr(action["label"]))
+                        action_button.setCursor(Qt.PointingHandCursor)
+                        action_button.setToolTip(tr(action.get("reason", "")))
+                        action_button.setStyleSheet(
+                            "QPushButton { background: #0d0d0d; color: #f0f0f0;"
+                            " border: 1px solid #2a2a2a; border-radius: 10px;"
+                            " padding: 9px 12px; text-align: left;"
+                            " font-size: 12px; font-weight: 600; }"
+                            "QPushButton:hover { background: #0f1708;"
+                            " color: #ffffff; border-color: %s; }"
+                            "QPushButton:disabled { color: #555555;"
+                            " border-color: #1c1c1c; }" % LIME_BORDER
+                        )
+                        action_button.clicked.connect(
+                            lambda checked=False, aid=action["id"]:
+                            run_recommended_action(aid))
+                        card_layout.addWidget(action_button)
+                if commands:
+                    card_layout.addWidget(make_section_label(tr("Команды")))
+                    for command in commands:
+                        command_row = QFrame()
+                        command_row.setObjectName("CommandRow")
+                        command_row.setStyleSheet(
+                            "QFrame#CommandRow { background: #0a0a0a;"
+                            " border: 1px solid #222222; border-radius: 10px; }"
+                        )
+                        row_layout = QHBoxLayout(command_row)
+                        row_layout.setContentsMargins(12, 9, 10, 9)
+                        row_layout.setSpacing(10)
+                        command_column = QVBoxLayout()
+                        command_column.setContentsMargins(0, 0, 0, 0)
+                        command_column.setSpacing(3)
+                        shell_label = QLabel(command["shell_label"])
+                        shell_label.setTextFormat(Qt.PlainText)
+                        shell_label.setStyleSheet(
+                            "QLabel { color: %s; font-size: 10px;"
+                            " font-weight: 700; background: transparent;"
+                            " border: none; }" % LIME
+                        )
+                        command_label = QLabel(command["command"])
+                        command_label.setTextFormat(Qt.PlainText)
+                        command_label.setWordWrap(True)
+                        command_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                        command_label.setStyleSheet(
+                            "QLabel { color: #f5f5f5;"
+                            " font-family: Consolas, monospace; font-size: 12px;"
+                            " background: transparent; border: none; }"
+                        )
+                        command_column.addWidget(shell_label)
+                        command_column.addWidget(command_label)
+                        reason = command.get("reason", "")
+                        if reason:
+                            reason_label = QLabel(reason)
+                            reason_label.setTextFormat(Qt.PlainText)
+                            reason_label.setWordWrap(True)
+                            reason_label.setStyleSheet(
+                                "QLabel { color: #8c8c8c; font-size: 11px;"
+                                " background: transparent; border: none; }"
+                            )
+                            command_column.addWidget(reason_label)
+                        run_command_button = QPushButton(tr("Выполнить"))
+                        run_command_button.setCursor(Qt.PointingHandCursor)
+                        run_command_button.setStyleSheet(
+                            "QPushButton { background: #141414; color: #f0f0f0;"
+                            " border: 1px solid #353535; border-radius: 9px;"
+                            " padding: 7px 13px; font-size: 11px;"
+                            " font-weight: 600; }"
+                            "QPushButton:hover { background: #f2f2f2;"
+                            " color: #000000; border-color: #f2f2f2; }"
+                            "QPushButton:disabled { color: #555555;"
+                            " border-color: #1f1f1f; }"
+                        )
+                        run_command_button.clicked.connect(
+                            lambda checked=False, shell=command["shell"],
+                            cmd=command["command"]:
+                            confirm_and_run_command(shell, cmd))
+                        row_layout.addLayout(command_column, 1)
+                        row_layout.addWidget(
+                            run_command_button, 0, Qt.AlignVCenter)
+                        card_layout.addWidget(command_row)
+                return card
+
+            def clear_transcript_widgets():
+                clear_pending()
+                while transcript_layout.count():
+                    item = transcript_layout.takeAt(0)
+                    widget = item.widget()
+                    if widget is not None:
+                        widget.setParent(None)
+                        widget.deleteLater()
+
+            def save_current_session():
+                if not current_state["entries"]:
+                    return
+                first_user = next(
+                    (val for kind, val in current_state["entries"] if kind == "user"),
+                    tr("Чат"))
+                title = (first_user[:28] + "…") if len(first_user) > 28 else first_user
+                snapshot = {
+                    "title": title,
+                    "history": list(current_state["history"]),
+                    "entries": list(current_state["entries"]),
+                }
+                if 0 <= active_session["index"] < len(sessions):
+                    sessions[active_session["index"]] = snapshot
+                    chat_list.item(active_session["index"]).setText(title)
+                else:
+                    sessions.append(snapshot)
+                    active_session["index"] = len(sessions) - 1
+                    chat_list.addItem(QListWidgetItem(title))
+
+            def load_session(row_idx):
+                if worker_state["worker"] is not None:
+                    return
+                if not (0 <= row_idx < len(sessions)):
+                    return
+                save_current_session()
+                snap = sessions[row_idx]
+                active_session["index"] = row_idx
+                clear_transcript_widgets()
+                current_state["history"] = list(snap["history"])
+                current_state["entries"] = list(snap["entries"])
+                for kind, payload in current_state["entries"]:
+                    if kind == "user":
+                        add_user_message(payload, record=False)
+                    elif kind == "assistant":
+                        add_assistant_message(payload, muted=False, record=False)
+                    elif kind == "muted":
+                        add_assistant_message(payload, muted=True, record=False)
+                    elif kind == "output":
+                        add_output_block(payload[0], payload[1], record=False)
+                    elif kind == "rec":
+                        rec_card = build_recommendation_card(payload, record=False)
+                        if rec_card is not None:
+                            add_transcript_widget(rec_card)
+                stack.setCurrentWidget(chat_page)
+
+            def set_busy(busy):
+                dialog.busy = busy
+                new_chat_button.setEnabled(not busy)
+                chat_list.setEnabled(not busy)
+                network_btn.setEnabled(not busy)
+                mode_btn.setEnabled(not busy)
+                shield_btn.setEnabled(not busy)
+                problem.setEnabled(not busy)
+                update_send_state()
+
+            def start_worker(operation, action_id="", installation=None,
+                             shell="", command=""):
+                if worker_state["worker"] is not None:
+                    return
+                prompt_text = ""
+                if operation == "analyze":
+                    prompt_text = problem.toPlainText().strip()
+                    if len(prompt_text) < 5:
+                        QMessageBox.warning(
+                            dialog, tr("Опишите проблему"),
+                            tr("Добавьте описание длиной не менее 5 символов."))
+                        return
+                elif operation == "command":
+                    command = str(command or "").strip()
+                    if not command:
+                        return
+                prior_history = list(current_state["history"])
+                if operation == "analyze":
+                    add_user_message(prompt_text)
+                    problem.clear()
+                    switch_to_chat()
+                elif operation == "action":
+                    add_user_message(
+                        tr("Действие: ") + tr(ACTION_LABELS[action_id]))
+                    switch_to_chat()
+                elif operation == "command":
+                    shell_label = "PowerShell" if shell == "powershell" else "CMD"
+                    add_user_message(shell_label + ": " + command)
+                    switch_to_chat()
+                worker_state["pending"] = add_assistant_message(
+                    tr("Выполняется…"), muted=True, record=False)
+                worker = keep_thread(WinREAssistantWorker(
+                    operation,
+                    api_key="",
+                    model=DEFAULT_MODEL,
+                    problem=prompt_text,
+                    action_id=action_id,
+                    installation=installation,
+                    shell=shell,
+                    command=command,
+                    history=prior_history if operation == "analyze" else None,
+                    parent=dialog,
+                ))
+                worker_state["worker"] = worker
+                set_busy(True)
+
+                def on_result(response):
+                    clear_pending()
+                    if not response.get("success"):
+                        add_assistant_message(
+                            tr("ОШИБКА: ") + tr(
+                                response.get("error", "Неизвестная ошибка")))
+                        return
+                    if response.get("operation") == "analyze":
+                        recommendation = response["result"]
+                        diag = recommendation["diagnosis"]
+                        add_assistant_message(diag)
+                        current_state["history"].append(
+                            {"role": "user", "content": prompt_text})
+                        current_state["history"].append(
+                            {"role": "assistant", "content": diag})
+                        if len(current_state["history"]) > 12:
+                            current_state["history"] = current_state["history"][-12:]
+                        for question in recommendation["questions"]:
+                            if question and question.strip() and question.strip() not in diag:
+                                add_assistant_message(question, muted=True)
+                        card = build_recommendation_card(recommendation)
+                        if card is not None:
+                            add_transcript_widget(card)
+                    elif response.get("operation") == "command":
+                        ok, details = response["result"]
+                        status_txt = "успешно" if ok else "ошибка"
+                        add_output_block(
+                            tr("РЕЗУЛЬТАТ КОМАНДЫ:") if ok else tr("НЕ УДАЛОСЬ:"),
+                            details)
+                        shell_name = "PowerShell" if shell == "powershell" else "CMD"
+                        snippet = (details or "").strip()
+                        if len(snippet) > 1200:
+                            snippet = snippet[-1200:]
+                        current_state["history"].append({
+                            "role": "user",
+                            "content": (
+                                "Выполнена команда %s (%s): %s\nВывод:\n%s"
+                                % (shell_name, status_txt, command, snippet)),
+                        })
+                        if len(current_state["history"]) > 16:
+                            current_state["history"] = current_state["history"][-16:]
+                    else:
+                        ok, details = response["result"]
+                        status_txt = "успешно" if ok else "ошибка"
+                        add_output_block(
+                            tr("ЗАВЕРШЕНО:") if ok else tr("НЕ УДАЛОСЬ:"),
+                            details)
+                        act_label = ACTION_LABELS.get(action_id, action_id)
+                        snippet = (details or "").strip()
+                        if len(snippet) > 1200:
+                            snippet = snippet[-1200:]
+                        current_state["history"].append({
+                            "role": "user",
+                            "content": (
+                                "Выполнено действие NoVir «%s» (%s).\nВывод:\n%s"
+                                % (act_label, status_txt, snippet)),
+                        })
+                        if len(current_state["history"]) > 16:
+                            current_state["history"] = current_state["history"][-16:]
+                        if response.get("operation") == "action":
+                            refresh_installations()
+
+                def on_finished():
+                    clear_pending()
+                    worker_state["worker"] = None
+                    worker_state["bridge"] = None
+                    set_busy(False)
+                    problem.setFocus()
+
+                bridge = AssistantResultBridge(
+                    on_result, on_finished, parent=dialog)
+                worker_state["bridge"] = bridge
+                worker.result_ready.connect(bridge.handle_result)
+                worker.finished.connect(bridge.handle_finished)
+                worker.start()
+
+            def initialize_network():
+                confirm = QMessageBox.question(
+                    dialog, tr("Инициализация сети"),
+                    tr("Настроить сеть WinRE? NoVir загрузит подходящие сетевые драйверы "
+                       "из установленной Windows, запустит сеть и проверит связь с Groq. "
+                       "Wi-Fi может потребовать заранее настроенного профиля."),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if confirm == QMessageBox.Yes:
+                    start_worker("action", "initialize_network")
+
+            def run_recommended_action(action_id):
+                if worker_state["worker"] is not None:
+                    return
+                if action_id not in ACTION_LABELS:
+                    return
+                installation = {}
+                if action_id != "initialize_network":
+                    root_val = current_state["install_root"]
+                    installation = next(
+                        (item for item in installations
+                         if item["root"] == root_val), {})
+                    if not installation:
+                        QMessageBox.warning(
+                            dialog, tr("Windows не найдена"),
+                            tr("Выберите найденную установку Windows."))
+                        return
+                warning = tr(ACTION_LABELS[action_id])
+                if action_id == "repair_system_files":
+                    warning += (
+                        "\n\nSFC попытается изменить защищённые системные файлы. "
+                        "Убедитесь, что выбрана правильная Windows. "
+                        "Если загрузочные файлы находятся на другом разделе, "
+                        "проверка может завершиться ошибкой.")
+                elif action_id in (
+                        "check_disk_readonly", "verify_system_files"):
+                    warning += "\n\nДействие выполняет только проверку."
+                confirm = QMessageBox.question(
+                    dialog, tr("Подтвердите действие"), warning,
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if confirm == QMessageBox.Yes:
+                    start_worker("action", action_id, installation)
+
+            def confirm_and_run_command(shell, command):
+                if worker_state["worker"] is not None:
+                    return
+                if shell not in ("powershell", "cmd"):
+                    shell = "powershell"
+                command = str(command or "").strip()
+                if not command:
+                    QMessageBox.warning(
+                        dialog, tr("Команда"),
+                        tr("Введите команду для выполнения."))
+                    return
+                shell_label = "PowerShell" if shell == "powershell" else "CMD"
+                warning = (
+                    tr("Выполнить команду в %s от имени администратора?")
+                    % shell_label
+                    + "\n\n" + command
+                    + "\n\n"
+                    + tr("Команда может изменить систему. "
+                         "Проверьте её перед запуском."))
+                confirm = QMessageBox.warning(
+                    dialog, tr("Подтвердите команду"), warning,
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if confirm == QMessageBox.Yes:
+                    start_worker("command", shell=shell, command=command)
+
+            def submit_composer():
+                if worker_state["worker"] is not None:
+                    return
+                mode = current_state["mode"]
+                text = problem.toPlainText().strip()
+                if mode in ("powershell", "cmd"):
+                    confirm_and_run_command(mode, text)
+                    return
+                start_worker("analyze")
+
+            def choose_prompt(prompt_text):
+                if worker_state["worker"] is not None:
+                    return
+                set_mode("analyze")
+                problem.setPlainText(prompt_text)
+                start_worker("analyze")
+
+            def reset_chat():
+                if worker_state["worker"] is not None:
+                    return
+                save_current_session()
+                active_session["index"] = -1
+                current_state["history"] = []
+                current_state["entries"] = []
+                clear_transcript_widgets()
+                problem.clear()
+                set_mode("analyze")
+                update_send_state()
+                stack.setCurrentWidget(welcome_page)
+                problem.setFocus()
+
+            sidebar_btn.clicked.connect(
+                lambda checked=False: sidebar.setVisible(not sidebar.isVisible()))
+            chat_list.itemClicked.connect(
+                lambda item: load_session(chat_list.row(item)))
+            core_btn.clicked.connect(lambda checked=False: open_core_menu())
+            mode_btn.clicked.connect(lambda checked=False: open_mode_menu())
+            network_btn.clicked.connect(lambda checked=False: open_network_menu())
+            shield_btn.clicked.connect(lambda checked=False: open_shield_menu())
+            problem.textChanged.connect(update_send_state)
+            problem.submit_requested.connect(submit_composer)
+            send_button.clicked.connect(
+                lambda checked=False: submit_composer())
+            new_chat_button.clicked.connect(
+                lambda checked=False: reset_chat())
+            set_mode("analyze")
+            update_send_state()
+            problem.setFocus()
+            dialog.exec()
+
         def create_dashboard_page(self):
             page = QFrame()
             layout = QVBoxLayout(page)
@@ -15826,6 +18734,125 @@ if GUI_MODE:
 
             layout.addStretch(1)
             layout.addLayout(grid)
+
+            # Компактный квадратный блок управления фоновой музыкой (поверх в правом верхнем углу,
+            # не сдвигает и не уменьшает высоту плиток главного меню)
+            _music_obj = getattr(self, "_bg_music", None)
+            _music_avail = bool(_music_obj is not None and _music_obj.available)
+            self._bg_music_bar = None
+            if _music_avail:
+                from PySide6.QtWidgets import QSlider as _QSlider, QSizePolicy as _QSizePolicy
+                _music_on = bool(_music_obj.enabled)
+                _music_vol = max(0, min(100, int(_music_obj.volume)))
+                music_bar = QFrame(page)
+                music_bar.setObjectName("BgMusicBar")
+                music_bar.setSizePolicy(_QSizePolicy.Fixed, _QSizePolicy.Fixed)
+                music_bar.setFixedSize(112, 64)
+                music_bar.setStyleSheet(
+                    "QFrame#BgMusicBar { background-color: #000000; border: 1px solid #333333; }"
+                    "QFrame#BgMusicBar QLabel { border: none; background: transparent; }")
+                mb_lay = QVBoxLayout(music_bar)
+                mb_lay.setContentsMargins(8, 8, 8, 8)
+                mb_lay.setSpacing(6)
+
+                _mbtn_style = (
+                    "QPushButton { background: #000000; color: #ffffff; border: 1px solid #333333;"
+                    " padding: 0px; margin: 0px; outline: none;"
+                    " font-size: 11px; font-weight: bold;"
+                    " font-family: 'Consolas', 'Courier New', monospace; }"
+                    "QPushButton:hover { border-color: #ffffff; background: #141414; }"
+                    "QPushButton:focus { border: 1px solid #333333; outline: none; }")
+
+                btns_row = QHBoxLayout()
+                btns_row.setContentsMargins(0, 0, 0, 0)
+                btns_row.setSpacing(4)
+
+                _toggle_tip = language_manager.translate(
+                    "Фоновая музыка: ВКЛ" if _music_on else "Фоновая музыка: ВЫКЛ")
+                _cur_track = _music_obj.current_track_name()
+                self.btn_music_toggle = QPushButton("♪" if _music_on else "✕")
+                self.btn_music_toggle.setFixedSize(29, 24)
+                self.btn_music_toggle.setFocusPolicy(Qt.NoFocus)
+                self.btn_music_toggle.setCursor(Qt.PointingHandCursor)
+                self.btn_music_toggle.setToolTip(
+                    f"{_toggle_tip}\n{_cur_track}" if _cur_track else _toggle_tip)
+                self.btn_music_toggle.setStyleSheet(_mbtn_style)
+                self.btn_music_toggle.clicked.connect(
+                    lambda checked=False: self._toggle_bg_music_from_menu())
+                btns_row.addWidget(self.btn_music_toggle)
+
+                self.btn_music_prev = QPushButton("◀")
+                self.btn_music_prev.setFixedSize(29, 24)
+                self.btn_music_prev.setFocusPolicy(Qt.NoFocus)
+                self.btn_music_prev.setCursor(Qt.PointingHandCursor)
+                self.btn_music_prev.setToolTip(language_manager.translate("Предыдущий трек"))
+                self.btn_music_prev.setStyleSheet(_mbtn_style)
+                self.btn_music_prev.clicked.connect(
+                    lambda checked=False: self._bg_music.prev_track() if self._bg_music else None)
+                btns_row.addWidget(self.btn_music_prev)
+
+                self.btn_music_next = QPushButton("▶")
+                self.btn_music_next.setFixedSize(29, 24)
+                self.btn_music_next.setFocusPolicy(Qt.NoFocus)
+                self.btn_music_next.setCursor(Qt.PointingHandCursor)
+                self.btn_music_next.setToolTip(language_manager.translate("Следующий трек"))
+                self.btn_music_next.setStyleSheet(_mbtn_style)
+                self.btn_music_next.clicked.connect(
+                    lambda checked=False: self._bg_music.next_track() if self._bg_music else None)
+                btns_row.addWidget(self.btn_music_next)
+                mb_lay.addLayout(btns_row)
+
+                vol_row = QHBoxLayout()
+                vol_row.setContentsMargins(0, 0, 0, 0)
+                vol_row.setSpacing(6)
+
+                self.slider_bg_music_vol = _QSlider(Qt.Horizontal)
+                self.slider_bg_music_vol.setRange(0, 100)
+                self.slider_bg_music_vol.setValue(_music_vol)
+                self.slider_bg_music_vol.setFixedSize(62, 16)
+                self.slider_bg_music_vol.setFocusPolicy(Qt.NoFocus)
+                self.slider_bg_music_vol.setToolTip(language_manager.translate("Громкость:"))
+                self.slider_bg_music_vol.setStyleSheet(
+                    "QSlider { background: transparent; border: none; }"
+                    "QSlider::groove:horizontal { height: 2px; background: #333333; }"
+                    "QSlider::sub-page:horizontal { background: #ffffff; }"
+                    "QSlider::handle:horizontal { width: 8px; height: 10px; margin: -4px 0; background: #ffffff; border: 1px solid #000000; }")
+                self.slider_bg_music_vol.valueChanged.connect(self._set_bg_music_volume)
+                vol_row.addWidget(self.slider_bg_music_vol)
+
+                self._music_vol_value = QLabel(f"{_music_vol}%")
+                self._music_vol_value.setFixedSize(27, 16)
+                self._music_vol_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self._music_vol_value.setStyleSheet(
+                    "color: #aaaaaa; font-size: 9px; border: none; background: transparent;"
+                    " font-family: 'Consolas', 'Courier New', monospace;")
+                vol_row.addWidget(self._music_vol_value)
+                mb_lay.addLayout(vol_row)
+
+                self._music_track_name = None
+                _music_obj.track_changed.connect(
+                    lambda _name: self._refresh_bg_music_controls())
+
+                self._bg_music_bar = music_bar
+
+                def _place_music_bar():
+                    music_bar.move(max(8, page.width() - music_bar.width() - 16), 10)
+                    music_bar.raise_()
+
+                _orig_resize = page.resizeEvent
+                _orig_show = page.showEvent
+
+                def _page_resize(event, _orig=_orig_resize):
+                    _orig(event)
+                    _place_music_bar()
+
+                def _page_show(event, _orig=_orig_show):
+                    _orig(event)
+                    _place_music_bar()
+
+                page.resizeEvent = _page_resize
+                page.showEvent = _page_show
+                _place_music_bar()
             layout.addSpacing(10)
 
             status_row = QHBoxLayout()
@@ -15938,11 +18965,6 @@ if GUI_MODE:
                 lay.addWidget(page)
             else:
                 self.main_content.addWidget(page)
-            if attr_name == "page_advanced":
-                try:
-                    self.toggle_advanced_mode(1 if self.advanced_mode else 0)
-                except Exception:
-                    pass
 
         def _warm_up_pages(self):
             """Строит оставшиеся страницы по одной за тик event-loop,
@@ -17180,6 +20202,371 @@ if GUI_MODE:
             return os.path.join(
                 self._autostart_data_dir(), "autostart_pinned.json")
 
+        def _autostart_recurrence_path(self):
+            return os.path.join(
+                self._autostart_data_dir(), "autostart_recurrence.json")
+
+        def _load_autostart_recurrence_state(self):
+            try:
+                with open(
+                        self._autostart_recurrence_path(),
+                        "r", encoding="utf-8") as watch_file:
+                    data = json.load(watch_file)
+            except (OSError, ValueError, TypeError):
+                data = {}
+            entries = data.get("entries") if isinstance(data, dict) else {}
+            watches = {}
+            if isinstance(entries, dict):
+                for item_id, watch in entries.items():
+                    if not isinstance(watch, dict):
+                        continue
+                    item = watch.get("item")
+                    if not isinstance(item, dict):
+                        continue
+                    key = str(item.get("id") or item_id or "").strip()
+                    if not key:
+                        continue
+                    state = str(watch.get("state") or "present")
+                    if state not in ("present", "absent", "returned"):
+                        state = "present"
+                    watches[key] = {
+                        "item": item,
+                        "state": state,
+                        "probe_status": str(
+                            watch.get("probe_status") or "unknown"),
+                        "created_at": str(watch.get("created_at") or ""),
+                        "last_checked": str(watch.get("last_checked") or ""),
+                        "absent_at": str(watch.get("absent_at") or ""),
+                        "returned_at": str(watch.get("returned_at") or ""),
+                    }
+            self._autostart_recurrence_watches = watches
+            self._sync_autostart_recurrence_ui()
+            return bool(watches)
+
+        def _save_autostart_recurrence_state(self):
+            path = self._autostart_recurrence_path()
+            temporary = path + ".tmp"
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(temporary, "w", encoding="utf-8") as watch_file:
+                    json.dump(
+                        {"version": 1,
+                         "entries": self._autostart_recurrence_watches},
+                        watch_file, ensure_ascii=False, indent=2)
+                os.replace(temporary, path)
+            finally:
+                try:
+                    if os.path.exists(temporary):
+                        os.remove(temporary)
+                except OSError:
+                    pass
+
+        def _sync_autostart_recurrence_ui(self):
+            watches = getattr(self, "_autostart_recurrence_watches", {}) or {}
+            button = getattr(self, "btn_recurrence_manage", None)
+            if button is not None:
+                try:
+                    button.setText("ВОЗВРАТЫ: %d" % len(watches))
+                    button.setVisible(True)
+                except RuntimeError:
+                    pass
+            timer = getattr(self, "_recurrence_timer", None)
+            if timer is not None:
+                if watches and not self._is_winre_mode():
+                    if not timer.isActive():
+                        timer.start()
+                else:
+                    timer.stop()
+
+        def _track_autostart_recurrence(self, items):
+            items = [item for item in (items or [])
+                     if isinstance(item, dict) and item.get("id")]
+            if not items:
+                return
+            supported = {"registry", "winlogon", "appinit", "folder",
+                         "task", "service"}
+            unsupported = [item for item in items
+                           if item.get("kind") not in supported]
+            items = [item for item in items if item.get("kind") in supported]
+            if not items:
+                QMessageBox.information(
+                    self, "ОТСЛЕЖИВАНИЕ ВОЗВРАТА",
+                    "Для выбранного типа записи пока нет надёжной проверки.")
+                return
+            names = "\n".join(
+                "- " + str(item.get("display") or item.get("name") or "?")
+                for item in items[:10])
+            if len(items) > 10:
+                names += "\n- ... и ещё %d" % (len(items) - 10)
+            prompt = (
+                "NoVir запомнит выбранные точки автозапуска и будет проверять "
+                "их раз в минуту, пока приложение открыто. Если запись "
+                "исчезнет, а затем появится снова, NoVir сообщит об этом. "
+                "Ничего не удаляется автоматически.\n\n"
+                "Отслеживать?\n\n%s" % names)
+            if unsupported:
+                prompt += (
+                    "\n\nНекоторые выбранные типы пропущены: для них нет "
+                    "надёжной проверки.")
+            if QMessageBox.question(
+                    self, "СЛЕДИТЬ ЗА ПОВТОРНЫМ ПОЯВЛЕНИЕМ", prompt,
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return
+
+            watches = self._autostart_recurrence_watches
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            added_ids = []
+            for item in items:
+                item_id = str(item["id"])
+                if item_id in watches:
+                    continue
+                watches[item_id] = {
+                    "item": dict(item),
+                    "state": "present",
+                    "probe_status": "unknown",
+                    "created_at": now,
+                    "last_checked": "",
+                    "absent_at": "",
+                    "returned_at": "",
+                }
+                added_ids.append(item_id)
+            try:
+                self._save_autostart_recurrence_state()
+            except (OSError, TypeError, ValueError) as error:
+                for item_id in added_ids:
+                    watches.pop(item_id, None)
+                QMessageBox.warning(
+                    self, "ОТСЛЕЖИВАНИЕ НЕ ВКЛЮЧЕНО",
+                    "Не удалось сохранить список наблюдения:\n%s" % error)
+                return
+            self._sync_autostart_recurrence_ui()
+            self.show_toast(
+                "ОТСЛЕЖИВАНИЕ ВКЛЮЧЕНО",
+                "Добавлено записей: %d" % len(added_ids))
+
+        def _probe_autostart_recurrence_item(self, item):
+            kind = str(item.get("kind") or "")
+            extra = item.get("extra") or {}
+            if kind in ("registry", "winlogon", "appinit"):
+                location, key_path = self._autostart_registry_read_location(item)
+                value_name = extra.get("value_name")
+                if location is None or not key_path or value_name is None:
+                    return None
+                try:
+                    root, full_path = location
+                    with winreg.OpenKey(root, full_path, 0, winreg.KEY_READ) as key:
+                        winreg.QueryValueEx(key, value_name)
+                    return True
+                except OSError as error:
+                    if getattr(error, "winerror", None) in (2, 3):
+                        return False
+                    return None
+                except Exception:
+                    return None
+            if kind == "folder":
+                path = str(extra.get("path") or item.get("location") or "")
+                if not path:
+                    return None
+                try:
+                    os.stat(path)
+                    return True
+                except FileNotFoundError:
+                    return False
+                except OSError:
+                    return None
+            if kind == "task":
+                task_path = str(
+                    extra.get("task_path") or item.get("location") or "")
+                if not task_path:
+                    return None
+                try:
+                    result = subprocess.run(
+                        ["schtasks.exe", "/Query", "/TN", task_path,
+                         "/FO", "CSV", "/NH"],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, errors="replace", timeout=12,
+                        creationflags=getattr(
+                            subprocess, "CREATE_NO_WINDOW", 0))
+                except (OSError, subprocess.TimeoutExpired):
+                    return None
+                if result.returncode == 0:
+                    return True
+                output = str(result.stdout or "").lower()
+                missing_markers = (
+                    "cannot find", "does not exist", "not exist",
+                    "не удается найти", "не удаётся найти",
+                    "не найден", "не существует",
+                )
+                if any(marker in output for marker in missing_markers):
+                    return False
+                return None
+            if kind == "service":
+                service_name = str(
+                    extra.get("service_name") or item.get("name") or "")
+                if not service_name:
+                    return None
+                try:
+                    result = subprocess.run(
+                        ["sc.exe", "query", service_name],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, errors="replace", timeout=12,
+                        creationflags=getattr(
+                            subprocess, "CREATE_NO_WINDOW", 0))
+                except (OSError, subprocess.TimeoutExpired):
+                    return None
+                if result.returncode == 0:
+                    return True
+                output = str(result.stdout or "").lower()
+                if ("1060" in output or "does not exist" in output
+                        or "не существует" in output):
+                    return False
+            return None
+
+        def _check_autostart_recurrence(self):
+            watches = getattr(self, "_autostart_recurrence_watches", {}) or {}
+            if not watches or self._is_winre_mode():
+                return
+            worker = getattr(self, "_autostart_recurrence_worker", None)
+            if worker is not None and worker.isRunning():
+                return
+            worker = AutostartRecurrenceWorker(
+                watches, self._probe_autostart_recurrence_item)
+            worker.result_signal.connect(
+                self._on_autostart_recurrence_checked)
+            self._autostart_recurrence_worker = keep_thread(worker)
+            worker.start()
+
+        def _on_autostart_recurrence_checked(self, payload):
+            self._autostart_recurrence_worker = None
+            if not isinstance(payload, dict):
+                return
+            previous_watches = self._autostart_recurrence_watches
+            watches, returned = _advance_autostart_recurrence(
+                previous_watches,
+                payload.get("observations") or {})
+            self._autostart_recurrence_watches = watches
+            try:
+                self._save_autostart_recurrence_state()
+            except (OSError, TypeError, ValueError) as error:
+                self._autostart_recurrence_watches = previous_watches
+                self.show_toast(
+                    "ОШИБКА НАБЛЮДЕНИЯ",
+                    "Не удалось сохранить результат проверки: %s" % error,
+                    "error")
+                return
+            self._sync_autostart_recurrence_ui()
+            if not returned:
+                return
+            names = "\n".join(
+                "- " + str((watch.get("item") or {}).get("display")
+                           or (watch.get("item") or {}).get("name") or "?")
+                for watch in returned[:10])
+            if len(returned) > 10:
+                names += "\n- ... и ещё %d" % (len(returned) - 10)
+            QMessageBox.warning(
+                self, "ОБНАРУЖЕНО ПОВТОРНОЕ ПОЯВЛЕНИЕ",
+                "Запись автозапуска, которую NoVir уже видел исчезнувшей, "
+                "появилась снова:\n\n%s\n\n"
+                "Это не доказывает заражение. Проверьте запись и связанный "
+                "файл в разделе «Автозагрузка». NoVir ничего не удалял."
+                % names)
+
+        def _open_autostart_recurrence_dialog(self):
+            watches = getattr(self, "_autostart_recurrence_watches", {}) or {}
+            if not watches:
+                QMessageBox.information(
+                    self, "ОТСЛЕЖИВАНИЕ ПОВТОРНОГО ПОЯВЛЕНИЯ",
+                    "Откройте «Автозагрузка», найдите запись, появившуюся "
+                    "после заражения, и выберите её правой кнопкой мыши → "
+                    "«Следить за повторным появлением».")
+                return
+            dialog = QDialog(self)
+            dialog.setWindowTitle("ОТСЛЕЖИВАНИЕ ПОВТОРНОГО ПОЯВЛЕНИЯ")
+            dialog.setMinimumSize(760, 420)
+            dialog.setStyleSheet(
+                "QDialog { background: #000000; color: #ffffff; }"
+                "QLabel { color: #cccccc; }")
+            layout = QVBoxLayout(dialog)
+            hint = QLabel(
+                "Проверка раз в минуту, пока открыто окно.")
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+            table = QTableWidget(0, 4)
+            table.setHorizontalHeaderLabels(
+                ["ЗАПИСЬ", "ТИП", "СОСТОЯНИЕ", "ПОСЛЕДНЯЯ ПРОВЕРКА"])
+            table.setSelectionBehavior(QAbstractItemView.SelectRows)
+            table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+            table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+            table.verticalHeader().setVisible(False)
+            header = table.horizontalHeader()
+            header.setSectionResizeMode(0, QHeaderView.Stretch)
+            header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+            state_labels = {
+                "present": "НАБЛЮДАЕТСЯ",
+                "absent": "ИСЧЕЗЛА · ЖДУ ВОЗВРАТА",
+                "returned": "ПОЯВИЛАСЬ СНОВА",
+            }
+            for item_id, watch in sorted(watches.items()):
+                item = watch.get("item") or {}
+                row = table.rowCount()
+                table.insertRow(row)
+                values = (
+                    str(item.get("display") or item.get("name") or "?"),
+                    str(item.get("kind") or ""),
+                    ("ПРОВЕРКА НЕДОСТУПНА"
+                     if watch.get("probe_status") == "unknown"
+                     else state_labels.get(
+                         watch.get("state"), "НАБЛЮДАЕТСЯ")),
+                    str(watch.get("last_checked") or "ещё не проверена"),
+                )
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(value)
+                    if column == 0:
+                        cell.setData(Qt.UserRole, item_id)
+                        cell.setToolTip(str(item.get("value") or ""))
+                    table.setItem(row, column, cell)
+            layout.addWidget(table, 1)
+            buttons = QHBoxLayout()
+            remove = QPushButton("СНЯТЬ ОТСЛЕЖИВАНИЕ")
+            close = QPushButton("ЗАКРЫТЬ")
+            buttons.addWidget(remove)
+            buttons.addStretch(1)
+            buttons.addWidget(close)
+            layout.addLayout(buttons)
+
+            def remove_selected():
+                ids = {
+                    str(table.item(index.row(), 0).data(Qt.UserRole))
+                    for index in table.selectionModel().selectedRows()
+                    if table.item(index.row(), 0) is not None
+                }
+                if not ids:
+                    QMessageBox.information(
+                        dialog, "ОТСЛЕЖИВАНИЕ",
+                        "Выберите записи для снятия наблюдения.")
+                    return
+                previous_watches = dict(
+                    self._autostart_recurrence_watches)
+                for item_id in ids:
+                    self._autostart_recurrence_watches.pop(item_id, None)
+                try:
+                    self._save_autostart_recurrence_state()
+                except (OSError, TypeError, ValueError) as error:
+                    self._autostart_recurrence_watches = previous_watches
+                    QMessageBox.warning(
+                        dialog, "ОТСЛЕЖИВАНИЕ",
+                        "Не удалось сохранить изменения:\n%s" % error)
+                    return
+                self._sync_autostart_recurrence_ui()
+                dialog.accept()
+
+            remove.clicked.connect(remove_selected)
+            close.clicked.connect(dialog.reject)
+            dialog.exec()
+
         def _load_pinned_autostart_state(self):
             path = self._autostart_pinned_path()
             try:
@@ -17479,10 +20866,8 @@ if GUI_MODE:
                 " 'Courier New', monospace;")
             layout.addWidget(title)
             note = QLabel(
-                "NoVir будет следить только за этой записью и сообщит, "
-                "если её значение изменят или удалят."
-                + ("\nЗапись уже закреплена — закрепление будет обновлено."
-                   if already else ""))
+                "Запись уже закреплена — будет обновлена."
+                if already else "Отслеживание изменений этой записи.")
             note.setWordWrap(True)
             note.setStyleSheet(
                 "color: #999999; font-size: 10px; font-family: 'Consolas',"
@@ -17608,10 +20993,7 @@ if GUI_MODE:
                 " letter-spacing: 1px; font-family: 'Consolas',"
                 " 'Courier New', monospace;")
             layout.addWidget(title)
-            hint = QLabel(
-                "NoVir следит только за этими записями. Если значение "
-                "изменят или запись удалят, появится окно с информацией "
-                "о провокаторе.")
+            hint = QLabel("Отслеживаются только выбранные записи.")
             hint.setWordWrap(True)
             hint.setStyleSheet(
                 "color: #888888; font-size: 10px; font-family: 'Consolas',"
@@ -18461,6 +21843,8 @@ if GUI_MODE:
                 " color: #000000; }")
             action_quarantine = menu.addAction(tr("В карантин"))
             action_delete = menu.addAction(tr("Удалить"))
+            action_recurrence = menu.addAction(
+                "Следить за повторным появлением")
             menu.addSeparator()
             action_open = menu.addAction(tr("Открыть карантин"))
             action = menu.exec(table.viewport().mapToGlobal(pos))
@@ -18468,6 +21852,8 @@ if GUI_MODE:
                 self._quarantine_selected_autostart()
             elif action == action_delete:
                 self._delete_selected_autostart()
+            elif action == action_recurrence:
+                self._track_autostart_recurrence(items)
             elif action == action_open:
                 self._open_quarantine_tab()
 
@@ -18517,6 +21903,7 @@ if GUI_MODE:
                     [item.get("id") for item in done if item.get("id")])
                 self._refresh_after_autostart_change(kinds)
                 self._refresh_quarantine_table()
+                QTimer.singleShot(500, self._check_autostart_recurrence)
             if errors:
                 QMessageBox.warning(
                     box_parent, tr("КАРАНТИН"),
@@ -18589,6 +21976,7 @@ if GUI_MODE:
                 self._remove_autostart_changes(
                     [item.get("id") for item in done if item.get("id")])
                 self._refresh_after_autostart_change(kinds)
+                QTimer.singleShot(500, self._check_autostart_recurrence)
             if errors:
                 QMessageBox.warning(
                     box_parent, tr("НОВОЕ В АВТОЗАПУСКЕ"),
@@ -19308,6 +22696,16 @@ if GUI_MODE:
             self.btn_pin_manage.clicked.connect(
                 self._open_pinned_autostart_dialog)
             startup_actions.addWidget(self.btn_pin_manage)
+            self.btn_recurrence_manage = QPushButton("ВОЗВРАТЫ: 0")
+            self.btn_recurrence_manage.setStyleSheet(_startup_btn_style)
+            self.btn_recurrence_manage.setMinimumWidth(120)
+            self.btn_recurrence_manage.setFixedHeight(28)
+            self.btn_recurrence_manage.setVisible(True)
+            self.btn_recurrence_manage.setToolTip(
+                "Открыть список записей, за которыми NoVir следит после очистки")
+            self.btn_recurrence_manage.clicked.connect(
+                self._open_autostart_recurrence_dialog)
+            startup_actions.addWidget(self.btn_recurrence_manage)
             startup_corner = QWidget()
             startup_corner.setStyleSheet("background-color: transparent;")
             startup_corner.setLayout(startup_actions)
@@ -19386,8 +22784,8 @@ if GUI_MODE:
             self.autostart_diff_table.customContextMenuRequested.connect(
                 self._show_autostart_diff_menu)
             diff_layout.addWidget(self.autostart_diff_table)
-            diff_hint = QLabel(
-                "Выделите записи и откройте контекстное меню для действий.")
+            diff_hint = QLabel("")
+            diff_hint.hide()
             diff_hint.setStyleSheet(
                 "color: #777777; font-size: 9px; padding: 2px 0px;"
                 " font-family: 'Consolas', 'Courier New', monospace;")
@@ -23058,9 +26456,8 @@ if GUI_MODE:
             self.btn_restrictions_refresh.clicked.connect(
                 self._refresh_restriction_targets)
             target_row.addWidget(self.btn_restrictions_refresh)
-            target_hint = QLabel(
-                "В WinRE выберите диск установленной Windows — правки"
-                " пойдут в её офлайн-реестр.")
+            target_hint = QLabel(language_manager.translate("Офлайн-реестр Windows (WinRE)"))
+            target_hint.setVisible(self._is_winre_mode())
             target_hint.setStyleSheet(
                 "color: #555555; font-size: 9px; font-family: 'Consolas',"
                 " 'Courier New', monospace;")
@@ -23075,7 +26472,7 @@ if GUI_MODE:
             empty_lay = QVBoxLayout(empty_page)
             empty_lay.setAlignment(Qt.AlignCenter)
             self._restrictions_empty_label = QLabel(
-                "ЗАПУСТИТЕ СКАНИРОВАНИЕ ДЛЯ АНАЛИЗА СИСТЕМНЫХ ОГРАНИЧЕНИЙ")
+                language_manager.translate("Запустите сканирование"))
             self._restrictions_empty_label.setAlignment(Qt.AlignCenter)
             self._restrictions_empty_label.setWordWrap(True)
             self._restrictions_empty_label.setStyleSheet(
@@ -23335,7 +26732,8 @@ if GUI_MODE:
             )
             layout.addWidget(title)
 
-            subtitle = QLabel(tr("Сканирует __EventFilter, CommandLineEventConsumer, ActiveScriptEventConsumer и __FilterToConsumerBinding. Перед удалением сохраняется дамп."))
+            subtitle = QLabel("")
+            subtitle.hide()
             subtitle.setWordWrap(True)
             subtitle.setStyleSheet(
                 "color: #777777; font-size: 10px; border: none; background: transparent;"
@@ -23406,7 +26804,8 @@ if GUI_MODE:
             layout.addWidget(details)
 
             footer = QHBoxLayout()
-            hint = QLabel(tr("Связанные биндинги удаляются вместе с выбранными фильтрами и консьюмерами. Дамп создаётся автоматически."))
+            hint = QLabel("")
+            hint.hide()
             hint.setWordWrap(True)
             hint.setStyleSheet(
                 "color: #666666; font-size: 9px; border: none; background: transparent;"
@@ -23766,7 +27165,8 @@ if GUI_MODE:
             )
             layout.addWidget(title)
 
-            subtitle = QLabel(tr("Ищет скрытые потоки данных (ADS) в %AppData%, %LocalAppData%, %Temp% и System32 через FindFirstStreamW/FindNextStreamW. PE-потоки и метки Zone.Identifier определяются отдельно."))
+            subtitle = QLabel("")
+            subtitle.hide()
             subtitle.setWordWrap(True)
             subtitle.setStyleSheet(
                 "color: #777777; font-size: 10px; border: none; background: transparent;"
@@ -23842,7 +27242,8 @@ if GUI_MODE:
             layout.addWidget(details)
 
             footer = QHBoxLayout()
-            hint = QLabel(tr("Основное содержимое файлов не изменяется. Дамп создаётся автоматически."))
+            hint = QLabel("")
+            hint.hide()
             hint.setWordWrap(True)
             hint.setStyleSheet(
                 "color: #666666; font-size: 9px; border: none; background: transparent;"
@@ -24304,7 +27705,8 @@ if GUI_MODE:
             )
             layout.addWidget(title)
 
-            subtitle = QLabel(tr("Только анализ. Процессы не завершаются. Обнаруживает RWX-память, unbacked PE и несовпадения образа на диске с образом в оперативной памяти."))
+            subtitle = QLabel("")
+            subtitle.hide()
             subtitle.setWordWrap(True)
             subtitle.setStyleSheet(
                 "color: #777777; font-size: 10px; border: none; background: transparent;"
@@ -24911,7 +28313,7 @@ if GUI_MODE:
                 return
             tr_ = language_manager.translate
             self._winre_title_label.setText(tr_("NoVir В WINRE"))
-            self._winre_hint_label.setText(tr_("Один клик встраивает NoVir в штатный WinRE и добавляет пункт «NoVir Recovery» в меню загрузки. Флешка и ADK не нужны, штатное восстановление Windows остаётся на месте."))
+            self._winre_hint_label.setText(tr_("Добавляет «NoVir Recovery» в меню загрузки."))
             self._winre_boot_button.setText(tr_("ЗАГРУЗИТЬСЯ В WINRE"))
             self._winre_remove_button.setText(tr_("УБРАТЬ ИЗ WINRE"))
             self._winre_update_ui()
@@ -26279,7 +29681,8 @@ if GUI_MODE:
             header_row.addWidget(self._btn_advanced_cmd)
             outer.addLayout(header_row)
 
-            subtitle = QLabel("СИСТЕМНЫЕ ВОССТАНОВИТЕЛЬНЫЕ КОМАНДЫ И АВТОНОМНОЕ ВСТРОЕННОЕ ПО NOVIR")
+            subtitle = QLabel("")
+            subtitle.hide()
             subtitle.setStyleSheet(
                 "color: #777777; font-size: 10px; letter-spacing: 1px;"
                 " font-family: 'Consolas', 'Courier New', monospace;")
@@ -26451,6 +29854,7 @@ if GUI_MODE:
                     "color: #777777; font-size: 10px; border: none; background: transparent;"
                     " font-family: 'Consolas', 'Courier New', monospace;")
                 sd.setWordWrap(True)
+                sd.setVisible(bool(section_desc))
                 fl.addWidget(sd)
 
                 grid = QGridLayout()
@@ -26564,36 +29968,35 @@ if GUI_MODE:
             cl.setSpacing(12)
             cl.addWidget(make_section(
                 "СИСТЕМНЫЕ КОМАНДЫ",
-                "ПРЯМОЕ УПРАВЛЕНИЕ СИСТЕМНЫМИ МЕХАНИЗМАМИ WINDOWS И АВАРИЙНОЕ УСТРАНЕНИЕ БЛОКИРОВОК.",
+                "",
                 system_cards))
             cl.addWidget(make_section(
                 "ВСТРОЕННОЕ ПО",
-                "СОБСТВЕННЫЕ, НЕЗАВИСИМЫЕ ОТ WINDOWS АНАЛОГИ СИСТЕМНЫХ УТИЛИТ ДЛЯ РАБОТЫ ПРИ РАЗРУШЕННОЙ ОС.",
+                "",
                 builtin_cards))
             tools_cards = [
-                ("GpeditMsc", "Открыть редактор групповых политик (в WinRE недоступен)",
+                ("GpeditMsc", "Групповые политики",
                  self._tool_gpedit_msc),
-                ("Добавить NoVir в WinRE", "Встроить NoVir в WinRE и пункт «NoVir Recovery» в меню загрузки (или X:\\Tools)",
+                ("Добавить NoVir в WinRE", "Интеграция в меню загрузки",
                  self._tool_add_novir_to_winre),
-                ("Записать NoVir в CmdLine", "Автозапуск через HKLM\\SYSTEM\\Setup\\CmdLine",
+                ("Записать NoVir в CmdLine", "Автозапуск через Setup\\CmdLine",
                  self._tool_novir_cmdline),
-                ("Записать NoVir в Службы", "Создать ручную службу NoVirRecovery",
+                ("Записать NoVir в Службы", "Служба NoVirRecovery",
                  self._tool_novir_service),
-                ("Записать NoVir в Планировщик задач", "Задача NoVirRecovery при входе пользователя",
+                ("Записать NoVir в Планировщик задач", "Задача NoVirRecovery",
                  self._tool_novir_scheduler),
-                ("Восстановить системные файлы", "SFC /scannow по выбранному офлайн-диску",
+                ("Восстановить системные файлы", "Офлайн SFC /scannow",
                  self._tool_offline_sfc),
-                ("ВОСТАНОВИТЬ ЗАГРУЗКУ", "Пересоздать BCD и загрузочные файлы найденной Windows через BCDBoot (UEFI/BIOS, WinRE)",
+                ("ВОСТАНОВИТЬ ЗАГРУЗКУ", "Пересоздать BCD / BCDBoot",
                  self._tool_boot_restore),
-                ("Анализ файлов запуска", "Проверить автозагрузку, даты и цифровые подписи",
+                ("Анализ файлов запуска", "Подписи и даты автозагрузки",
                  self._tool_startup_analysis),
-                ("Аудит подмен и бэкдоров", "Проверка sethc/utilman на подмену и очистка IFEO Debugger",
+                ("Аудит подмен и бэкдоров", "sethc / utilman / IFEO",
                  self._tool_backdoor_audit),
             ]
             cl.addWidget(make_section(
                 "ИНСТРУМЕНТЫ",
-                "ДОПОЛНИТЕЛЬНЫЕ СРЕДСТВА NOVIR ДЛЯ WINDOWS И WINRE. "
-                "ДУБЛИРУЮЩИЕ ФУНКЦИИ ЗДЕСЬ НЕ ДОБАВЛЕНЫ.",
+                "",
                 tools_cards))
             cl.addStretch()
             scroll.setWidget(content)
@@ -26607,7 +30010,7 @@ if GUI_MODE:
                     for frame, st_lbl, sd_lbl, card_entries in all_sections:
                         frame.setVisible(True)
                         st_lbl.setVisible(True)
-                        sd_lbl.setVisible(True)
+                        sd_lbl.setVisible(bool(sd_lbl.text()))
                         for cw, *_ in card_entries:
                             cw.setVisible(True)
                     return
@@ -26617,7 +30020,7 @@ if GUI_MODE:
                     for frame, st_lbl, sd_lbl, card_entries in all_sections:
                         frame.setVisible(True)
                         st_lbl.setVisible(True)
-                        sd_lbl.setVisible(True)
+                        sd_lbl.setVisible(bool(sd_lbl.text()))
                         for cw, *_ in card_entries:
                             cw.setVisible(True)
                     return
@@ -26835,7 +30238,8 @@ if GUI_MODE:
                 "font-size:12px;"
             )
             layout.addWidget(body)
-            hint = QLabel(tr("Клавиши работают в окне NoVir, даже если фокус находится внутри таблицы или списка."))
+            hint = QLabel("")
+            hint.hide()
             hint.setWordWrap(True)
             hint.setStyleSheet("color:#888888; font-size:10px; border:none; background:transparent;")
             layout.addWidget(hint)
@@ -27566,104 +30970,527 @@ if GUI_MODE:
             QTimer.singleShot(250, self.scan_restrictions)
 
         def create_unlocker_page(self):
-            page = QFrame()
+            from PySide6.QtWidgets import QAbstractItemView as _QAbstractItemView
+            tr = language_manager.translate
+
+            def _local_paths(mime):
+                paths = []
+                try:
+                    if mime is not None and mime.hasUrls():
+                        for url in mime.urls():
+                            local = url.toLocalFile()
+                            if local:
+                                paths.append(os.path.normpath(local))
+                except Exception:
+                    return []
+                return paths
+
+            def apply_dropped_paths(paths):
+                unique_paths = [os.path.normpath(p) for p in dict.fromkeys(paths or []) if p]
+                if not unique_paths:
+                    return
+                self._set_unlocker_targets(unique_paths)
+
+            class UnlockerPathEdit(QLineEdit):
+                def __init__(self):
+                    super().__init__()
+                    self.setAcceptDrops(True)
+
+                def dragEnterEvent(self, event):
+                    if _local_paths(event.mimeData()):
+                        event.acceptProposedAction()
+                    else:
+                        super().dragEnterEvent(event)
+
+                def dragMoveEvent(self, event):
+                    if _local_paths(event.mimeData()):
+                        event.acceptProposedAction()
+                    else:
+                        super().dragMoveEvent(event)
+
+                def dropEvent(self, event):
+                    paths = _local_paths(event.mimeData())
+                    if paths:
+                        apply_dropped_paths(paths)
+                        event.acceptProposedAction()
+                    else:
+                        super().dropEvent(event)
+
+            class UnlockerDropFrame(QFrame):
+                def __init__(self):
+                    super().__init__()
+                    self.setAcceptDrops(True)
+
+                def dragEnterEvent(self, event):
+                    if _local_paths(event.mimeData()):
+                        event.acceptProposedAction()
+
+                def dragMoveEvent(self, event):
+                    if _local_paths(event.mimeData()):
+                        event.acceptProposedAction()
+
+                def dropEvent(self, event):
+                    paths = _local_paths(event.mimeData())
+                    if paths:
+                        apply_dropped_paths(paths)
+                        event.acceptProposedAction()
+
+            btn_style = (
+                "QPushButton { background-color: #000000; color: #ffffff; border: 1px solid #333333;"
+                " padding: 4px 12px; font-size: 11px; font-weight: bold;"
+                " font-family: 'Consolas', 'Courier New', monospace; }"
+                "QPushButton:hover { background-color: #ffffff; color: #000000; border-color: #ffffff; }"
+                "QPushButton:disabled { color: #555555; border-color: #222222; }")
+
+            page = UnlockerDropFrame()
             layout = QVBoxLayout(page)
             layout.setContentsMargins(20, 20, 20, 20)
             
-            title = QLabel("Разблокировка файлов (Unlocker)")
+            title = QLabel(tr("Разблокировка файлов и папок (Unlocker)"))
             title.setStyleSheet("color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 10px;")
             layout.addWidget(title)
             
-            desc = QLabel("Выберите заблокированный файл. Программа найдет процессы, которые его удерживают, и позволит их завершить.")
+            desc = QLabel("")
+            desc.hide()
             desc.setStyleSheet("color: #888888; font-size: 12px; margin-bottom: 10px;")
             desc.setWordWrap(True)
             layout.addWidget(desc)
             
             file_layout = QHBoxLayout()
-            self.unlocker_path_edit = QLineEdit()
+            self.unlocker_path_edit = UnlockerPathEdit()
             self.unlocker_path_edit.setStyleSheet("background-color: #000000; color: white; border: 1px solid #222222; border-radius: 5px; padding: 5px;")
-            self.unlocker_path_edit.setPlaceholderText("Путь к файлу...")
+            self.unlocker_path_edit.setPlaceholderText(tr("Путь к файлу или папке..."))
+            self.unlocker_path_edit.setToolTip(tr("Перетащите файл или папку сюда или введите путь вручную"))
             file_layout.addWidget(self.unlocker_path_edit)
             
-            btn_browse = QPushButton("Обзор...")
-            btn_browse.setStyleSheet("background-color: #111111; color: white; border: 1px solid #222222; border-radius: 5px; padding: 5px 15px;")
-            btn_browse.clicked.connect(self.browse_unlocker_file)
-            file_layout.addWidget(btn_browse)
+            btn_browse_file = QPushButton(tr("Файл..."))
+            btn_browse_file.setToolTip(tr("Выбрать файл"))
+            btn_browse_file.setStyleSheet("background-color: #111111; color: white; border: 1px solid #222222; border-radius: 5px; padding: 5px 15px;")
+            btn_browse_file.clicked.connect(self.browse_unlocker_file)
+            file_layout.addWidget(btn_browse_file)
+
+            btn_browse_folder = QPushButton(tr("Папка..."))
+            btn_browse_folder.setToolTip(tr("Выбрать папку"))
+            btn_browse_folder.setStyleSheet("background-color: #111111; color: white; border: 1px solid #222222; border-radius: 5px; padding: 5px 15px;")
+            btn_browse_folder.clicked.connect(self.browse_unlocker_folder)
+            file_layout.addWidget(btn_browse_folder)
             layout.addLayout(file_layout)
+
+            from PySide6.QtWidgets import QComboBox as _QComboBox
+            self.unlocker_targets = []
+            self.unlocker_target_combo = _QComboBox()
+            self.unlocker_target_combo.setStyleSheet(
+                "QComboBox { background-color: #080808; color: #ddd; border: 1px solid #333; padding: 3px 8px; }")
+            self.unlocker_target_combo.setVisible(False)
+            self.unlocker_target_combo.currentTextChanged.connect(self._on_unlocker_target_changed)
+            layout.addWidget(self.unlocker_target_combo)
             
-            self.btn_scan_locks = QPushButton("Анализ файла")
-            self.btn_scan_locks.setStyleSheet("QPushButton { background-color: #000000; color: #ffffff; border: 1px solid #333333; padding: 4px 12px; font-size: 11px; font-weight: bold; font-family: 'Consolas', 'Courier New', monospace; }QPushButton:hover { background-color: #ffffff; color: #000000; border-color: #ffffff; }QPushButton:disabled { color: #555555; border-color: #222222; } font-weight: bold; margin-top: 10px;")
+            scan_layout = QHBoxLayout()
+            self.btn_scan_locks = QPushButton(tr("Анализ файла или папки"))
+            self.btn_scan_locks.setStyleSheet(btn_style + " margin-top: 10px;")
             self.btn_scan_locks.clicked.connect(self.scan_locking_processes)
-            layout.addWidget(self.btn_scan_locks)
+            scan_layout.addWidget(self.btn_scan_locks, 1)
+
+            self.btn_unlocker_open = QPushButton(tr("Открыть в проводнике"))
+            self.btn_unlocker_open.setStyleSheet(btn_style + " margin-top: 10px;")
+            self.btn_unlocker_open.clicked.connect(
+                lambda checked=False: self._open_unlocker_in_explorer())
+            scan_layout.addWidget(self.btn_unlocker_open)
+            layout.addLayout(scan_layout)
+
+            self.unlocker_status_label = QLabel("")
+            self.unlocker_status_label.setStyleSheet("color: #999999; font-size: 11px;")
+            self.unlocker_status_label.setWordWrap(True)
+            layout.addWidget(self.unlocker_status_label)
             
-            self.unlocker_table = QTableWidget(0, 2)
-            self.unlocker_table.setHorizontalHeaderLabels(["PID", "Имя процесса (если доступно)"])
-            self.unlocker_table.horizontalHeader().setStretchLastSection(True)
+            self.unlocker_table = QTableWidget(0, 4)
+            self.unlocker_table.setHorizontalHeaderLabels([
+                "PID", tr("Имя процесса"), tr("Файл / источник блокировки"), tr("Защищён")])
+            header = self.unlocker_table.horizontalHeader()
+            header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(2, QHeaderView.Stretch)
+            header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+            self.unlocker_table.verticalHeader().setVisible(False)
+            self.unlocker_table.setShowGrid(False)
+            self.unlocker_table.setAlternatingRowColors(True)
+            self.unlocker_table.setSelectionBehavior(_QAbstractItemView.SelectRows)
+            self.unlocker_table.setSelectionMode(_QAbstractItemView.ExtendedSelection)
+            self.unlocker_table.setEditTriggers(_QAbstractItemView.NoEditTriggers)
             self.unlocker_table.setStyleSheet("""
-                QTableWidget { background-color: #000000; color: white; border: 1px solid #222222; border-radius: 5px; }
+                QTableWidget { background-color: #000000; color: white; border: 1px solid #222222; border-radius: 5px; alternate-background-color: #080808; }
                 QHeaderView::section { background-color: #111111; color: #ffffff; padding: 5px; border: 1px solid #222222; }
+                QTableWidget::item:selected { background-color: #224466; color: #ffffff; }
             """)
             layout.addWidget(self.unlocker_table)
             
             action_layout = QHBoxLayout()
-            self.btn_unlock_kill = QPushButton("Разблокировать (Убить процессы)")
-            self.btn_unlock_kill.setStyleSheet("QPushButton { background-color: #000000; color: #ffffff; border: 1px solid #333333; padding: 4px 12px; font-size: 11px; font-weight: bold; font-family: 'Consolas', 'Courier New', monospace; }QPushButton:hover { background-color: #ffffff; color: #000000; border-color: #ffffff; }QPushButton:disabled { color: #555555; border-color: #222222; } font-weight: bold;")
+            self.btn_unlock_kill = QPushButton(tr("Разблокировать (Убить процессы)"))
+            self.btn_unlock_kill.setStyleSheet(btn_style)
             self.btn_unlock_kill.clicked.connect(self.unlock_kill_only)
             
-            self.btn_unlock_delete = QPushButton("Уничтожить (Убить + Удалить файл)")
-            self.btn_unlock_delete.setStyleSheet("QPushButton { background-color: #000000; color: #ffffff; border: 1px solid #333333; padding: 4px 12px; font-size: 11px; font-weight: bold; font-family: 'Consolas', 'Courier New', monospace; }QPushButton:hover { background-color: #ffffff; color: #000000; border-color: #ffffff; }QPushButton:disabled { color: #555555; border-color: #222222; } font-weight: bold;")
+            self.btn_unlock_delete = QPushButton(tr("Уничтожить (Убить + Удалить)"))
+            self.btn_unlock_delete.setStyleSheet(btn_style)
             self.btn_unlock_delete.clicked.connect(self.unlock_kill_and_delete)
+
+            self.btn_unlocker_owner = QPushButton(tr("Стать владельцем / выдать полный доступ"))
+            self.btn_unlocker_owner.setStyleSheet(btn_style)
+            self.btn_unlocker_owner.clicked.connect(
+                lambda checked=False: self._grant_unlocker_full_access())
             
             action_layout.addWidget(self.btn_unlock_kill)
             action_layout.addWidget(self.btn_unlock_delete)
+            action_layout.addWidget(self.btn_unlocker_owner)
             layout.addLayout(action_layout)
             
             self.unlocker_pids = []
+            self.unlocker_processes = []
+            self.unlocker_scan_details = None
+            self.unlocker_scanned_path = ""
             
             return page
 
+        def _set_unlocker_targets(self, paths):
+            unique_paths = [os.path.normpath(p) for p in dict.fromkeys(paths or []) if p]
+            if not unique_paths:
+                return
+            self.unlocker_targets = unique_paths
+            combo = getattr(self, "unlocker_target_combo", None)
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.clear()
+                for target in unique_paths:
+                    combo.addItem(target)
+                combo.setCurrentIndex(0)
+                combo.setVisible(len(unique_paths) > 1)
+                combo.blockSignals(False)
+            self.unlocker_path_edit.setText(unique_paths[0])
+            self.unlocker_pids = []
+            self.unlocker_processes = []
+            self.unlocker_scan_details = None
+            self.unlocker_scanned_path = ""
+            self.unlocker_table.setRowCount(0)
+            status_label = getattr(self, "unlocker_status_label", None)
+            if status_label is not None:
+                if len(unique_paths) > 1:
+                    tr = language_manager.translate
+                    status_label.setText(
+                        f"{tr('Выбрано объектов:')} {len(unique_paths)}. "
+                        f"{tr('Выберите объект в списке выше для анализа.')}")
+                else:
+                    status_label.setText("")
+
+        def _on_unlocker_target_changed(self, text):
+            if not text:
+                return
+            self.unlocker_path_edit.setText(os.path.normpath(text))
+            self.unlocker_pids = []
+            self.unlocker_processes = []
+            self.unlocker_scan_details = None
+            self.unlocker_scanned_path = ""
+            if hasattr(self, "unlocker_table"):
+                self.unlocker_table.setRowCount(0)
+
         def browse_unlocker_file(self):
-            path, _ = QFileDialog.getOpenFileName(self, "Выберите заблокированный файл", "", "All Files (*.*)")
+            tr = language_manager.translate
+            paths, _ = QFileDialog.getOpenFileNames(
+                self, tr("Выберите заблокированный файл или файлы"), "", "All Files (*.*)")
+            if paths:
+                self._set_unlocker_targets(paths)
+
+        def browse_unlocker_folder(self):
+            tr = language_manager.translate
+            path = QFileDialog.getExistingDirectory(
+                self, tr("Выберите заблокированную папку"))
             if path:
-                self.unlocker_path_edit.setText(path)
+                self._set_unlocker_targets([path])
+
+        @staticmethod
+        def _normalize_unlocker_path(raw_path):
+            return (raw_path or "").strip().strip('"').strip()
+
+        def _open_unlocker_in_explorer(self):
+            tr = language_manager.translate
+            path = self._normalize_unlocker_path(self.unlocker_path_edit.text())
+            if not path or not os.path.exists(path):
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    tr("Укажите правильный путь к существующему файлу или папке."))
+                return False
+            try:
+                normalized = os.path.normpath(path)
+                if os.path.isfile(normalized):
+                    subprocess.Popen('explorer /select,"%s"' % normalized)
+                else:
+                    os.startfile(normalized)
+                logger.log("Unlocker", "info", f"Открыто в проводнике: {normalized}")
+                return True
+            except Exception as error:
+                logger.log("Unlocker", "error", f"Не удалось открыть в проводнике {path}: {error}")
+                QMessageBox.warning(self, tr("Ошибка"), str(error))
+                return False
+
+        def _grant_unlocker_full_access(self, path=None):
+            tr = language_manager.translate
+            path = self._normalize_unlocker_path(
+                path if path is not None else self.unlocker_path_edit.text())
+            if not path or not os.path.exists(path):
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    tr("Укажите правильный путь к существующему файлу или папке."))
+                return False
+            is_folder = os.path.isdir(path) and not os.path.islink(path)
+            is_protected_root = bool(
+                explorer_tab is not None
+                and hasattr(explorer_tab, "is_protected_system_folder")
+                and explorer_tab.is_protected_system_folder(path)
+            )
+            if is_protected_root or _is_inside_protected_folder(path):
+                warning_text = (
+                    tr("Объект является защищённым системным элементом Windows. Смена владельца может ослабить безопасность системы.")
+                    if is_protected_root else
+                    tr("Объект находится внутри защищённой системной области. Сменить владельца и выдать полный доступ?")
+                )
+                reply = QMessageBox.warning(
+                    self, tr("Подтверждение"), f"{warning_text}\n\n{path}",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    logger.log("Unlocker", "warning", f"Смена владельца отменена пользователем: {path}")
+                    return False
+            ok = False
+            message = ""
+            if explorer_tab is not None and hasattr(explorer_tab, "take_ownership_path"):
+                try:
+                    ok, message = explorer_tab.take_ownership_path(path)
+                except Exception as error:
+                    ok, message = False, str(error)
+            else:
+                if is_folder:
+                    takeover = ["takeown", "/f", path, "/r", "/d", "y", "/a"]
+                    grant = ["icacls", path, "/grant", "*S-1-5-32-544:F", "/t", "/c", "/q"]
+                else:
+                    takeover = ["takeown", "/f", path, "/a"]
+                    grant = ["icacls", path, "/grant", "*S-1-5-32-544:F", "/c", "/q"]
+                ok1, out1, err1 = run_command(takeover)
+                ok2, out2, err2 = run_command(grant)
+                ok = bool(ok1 and ok2)
+                message = "; ".join(
+                    part.strip() for part in (err1, err2, out1, out2) if part and part.strip())
+            if ok:
+                logger.log("Unlocker", "success", f"Полный доступ выдан: {path}")
+                QMessageBox.information(
+                    self, tr("Готово"),
+                    f"{tr('Полный доступ получен:')}\n{path}")
+            else:
+                logger.log(
+                    "Unlocker", "error",
+                    f"Не удалось выдать полный доступ: {path}: {message}")
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    f"{tr('Не удалось получить полный доступ:')}\n{path}" +
+                    (f"\n{message}" if message else ""))
+            return bool(ok)
 
         def scan_locking_processes(self):
-            path = self.unlocker_path_edit.text().strip()
+            tr = language_manager.translate
+            path = self._normalize_unlocker_path(self.unlocker_path_edit.text())
             if not path or not os.path.exists(path):
-                QMessageBox.warning(self, "Ошибка", "Укажите правильный путь к существующему файлу.")
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    tr("Укажите правильный путь к существующему файлу или папке."))
                 return
-            
+            is_folder = os.path.isdir(path)
+            if is_folder and _is_drive_root_path(path):
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    tr("Нельзя анализировать корень диска. Выберите папку."))
+                return
+            if (is_folder and explorer_tab is not None and
+                    hasattr(explorer_tab, "is_protected_system_folder") and
+                    explorer_tab.is_protected_system_folder(path)):
+                QMessageBox.warning(
+                    self, tr("Защита системы"),
+                    tr("Нельзя анализировать защищённую системную папку. Выберите файл внутри неё или другую папку."))
+                return
+            if _is_inside_protected_folder(path):
+                if is_folder:
+                    question = tr("Папка находится внутри защищённой системной области. Продолжить анализ?")
+                else:
+                    question = tr("Файл находится в защищённой папке. Продолжить анализ?")
+                reply = QMessageBox.question(
+                    self, tr("Подтверждение"), question,
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    return
+
+            self.unlocker_path_edit.setText(path)
             self.unlocker_table.setRowCount(0)
-            self.unlocker_pids = get_locking_processes(path)
-            
-            if not self.unlocker_pids:
-                QMessageBox.information(self, "Результат", "Не найдено процессов, блокирующих этот файл.\n(Возможно, он не заблокирован или заблокирован ядром).")
+            self.unlocker_scanned_path = path
+            self.unlocker_pids = []
+            self.unlocker_processes = []
+            self.unlocker_scan_details = None
+            status_label = getattr(self, "unlocker_status_label", None)
+            if status_label is not None:
+                status_label.setText(tr("Сканирование..."))
+
+            is_real_gui = False
+            try:
+                from PySide6.QtWidgets import QMainWindow as _QMainWindow
+                is_real_gui = isinstance(self, _QMainWindow)
+            except Exception:
+                is_real_gui = False
+            if is_real_gui and hasattr(self, "btn_scan_locks"):
+                self._start_unlocker_scan_async(path)
                 return
-            
-            self.unlocker_table.setRowCount(len(self.unlocker_pids))
-            
-            procs = []
-            if 'novir_native' in globals() and hasattr(novir_native, 'get_processes_extended'):
+
+            from PySide6.QtWidgets import QApplication
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                self.unlocker_pids = list(get_locking_processes(path) or [])
+            finally:
+                QApplication.restoreOverrideCursor()
+
+            details = _unlocker_scan_detail_matches(path, self.unlocker_pids)
+            self.unlocker_scan_details = details
+            _populate_unlocker_table(self, path, self.unlocker_pids, details)
+            if not self.unlocker_pids:
+                QMessageBox.information(
+                    self, tr("Результат"),
+                    tr("Не найдено процессов, блокирующих этот файл или папку.\n"
+                       "(Возможно, объект не заблокирован, заблокирован правами ACL — "
+                       "попробуйте кнопку «Стать владельцем / выдать полный доступ» — "
+                       "или удерживается ядром)."))
+
+        def _on_unlocker_scan_done(self, path, details):
+            tr = language_manager.translate
+            if not isinstance(details, dict):
+                details = {"path": path, "pids": [], "processes": [],
+                           "cancelled": False}
+            current_path = self._normalize_unlocker_path(
+                self.unlocker_path_edit.text())
+            try:
+                same_path = (
+                    os.path.normcase(os.path.abspath(current_path or "")) ==
+                    os.path.normcase(os.path.abspath(path)))
+            except Exception:
+                same_path = False
+            if not same_path:
+                return
+            if details.get("cancelled"):
+                self.unlocker_pids = []
+                self.unlocker_processes = []
+                self.unlocker_scanned_path = ""
+                self.unlocker_table.setRowCount(0)
+                status_label = getattr(self, "unlocker_status_label", None)
+                if status_label is not None:
+                    status_label.setText(tr("Сканирование отменено."))
+                logger.log("Unlocker", "warning", f"Сканирование отменено: {path}")
+                return
+            pids = []
+            for pid in details.get("pids") or []:
                 try:
-                    procs = novir_native.get_processes_extended()
+                    pids.append(int(pid))
+                except Exception:
+                    continue
+            self.unlocker_scan_details = details
+            _UNLOCKER_LAST_SCAN_DETAILS["key"] = _scan_key(path)
+            _UNLOCKER_LAST_SCAN_DETAILS["details"] = details
+            _populate_unlocker_table(self, path, pids, details)
+            if not pids:
+                QMessageBox.information(
+                    self, tr("Результат"),
+                    tr("Не найдено процессов, блокирующих этот файл или папку.\n"
+                       "(Возможно, объект не заблокирован, заблокирован правами ACL — "
+                       "попробуйте кнопку «Стать владельцем / выдать полный доступ» — "
+                       "или удерживается ядром)."))
+
+        def _start_unlocker_scan_async(self, path):
+            tr = language_manager.translate
+            from PySide6.QtWidgets import QProgressDialog
+
+            class UnlockerScanThread(QThread):
+                progress_signal = Signal(int, str)
+                done_signal = Signal(object)
+
+                def __init__(self, scan_path, parent=None):
+                    super().__init__(parent)
+                    self.scan_path = scan_path
+                    self._cancel_requested = False
+
+                def request_cancel(self):
+                    self._cancel_requested = True
+
+                def run(self):
+                    try:
+                        details = scan_locking_processes_detailed(
+                            self.scan_path,
+                            progress=lambda pct, msg_text: self.progress_signal.emit(
+                                int(pct), str(msg_text)),
+                            cancel=lambda: (
+                                bool(self._cancel_requested) or
+                                self.isInterruptionRequested()))
+                    except Exception as exc:
+                        details = {
+                            "path": self.scan_path, "pids": [], "processes": [],
+                            "cancelled": False, "error": str(exc),
+                            "truncated": False, "access_errors": [str(exc)],
+                        }
+                    self.done_signal.emit(details)
+
+            progress = QProgressDialog(
+                tr("Сканирование блокировок..."), tr("Отмена"), 0, 100, self)
+            progress.setWindowTitle(tr("Разблокировка файлов и папок (Unlocker)"))
+            progress.setWindowModality(Qt.WindowModal)
+            progress.setMinimumDuration(0)
+            progress.setAutoClose(False)
+            progress.setAutoReset(False)
+            progress.setValue(0)
+            progress.setStyleSheet(
+                "QProgressDialog { background-color: #111; color: #fff; }"
+                " QLabel { color: #fff; }"
+                " QProgressBar { border: 1px solid #333; text-align: center; color: #fff; }"
+                " QProgressBar::chunk { background: #ffffff; }")
+
+            worker = UnlockerScanThread(path, self)
+            self._unlocker_scan_worker = keep_thread(worker)
+            self._unlocker_scan_progress = progress
+            if hasattr(self, "btn_scan_locks"):
+                self.btn_scan_locks.setEnabled(False)
+            status_label = getattr(self, "unlocker_status_label", None)
+            if status_label is not None:
+                status_label.setText(tr("Сканирование..."))
+
+            def on_progress(pct, message):
+                try:
+                    progress.setValue(max(0, min(100, int(pct))))
+                    if message:
+                        progress.setLabelText(message)
                 except Exception:
                     pass
-            if not procs and psutil:
-                procs = [p.info for p in psutil.process_iter(['pid', 'name'])]
-                
-            for row, pid in enumerate(self.unlocker_pids):
-                pid_item = QTableWidgetItem(str(pid))
-                name = "Неизвестно"
-                
-                for p_info in procs:
-                    if p_info.get('pid') == pid:
-                        name = str(p_info.get('name', name))
-                        break
-                        
-                name_item = QTableWidgetItem(name)
-                
-                self.unlocker_table.setItem(row, 0, pid_item)
-                self.unlocker_table.setItem(row, 1, name_item)
+
+            def on_cancel():
+                try:
+                    worker.request_cancel()
+                    progress.setLabelText(tr("Отмена..."))
+                except Exception:
+                    pass
+
+            def on_done(details):
+                try:
+                    progress.close()
+                except Exception:
+                    pass
+                self._unlocker_scan_worker = None
+                self._unlocker_scan_progress = None
+                if hasattr(self, "btn_scan_locks"):
+                    self.btn_scan_locks.setEnabled(True)
+                self._on_unlocker_scan_done(path, details)
+
+            worker.progress_signal.connect(on_progress)
+            progress.canceled.connect(on_cancel)
+            worker.done_signal.connect(on_done)
+            worker.start()
 
         def unlock_kill_only(self):
             self._do_unlock(delete_file=False)
@@ -27672,49 +31499,182 @@ if GUI_MODE:
             self._do_unlock(delete_file=True)
 
         def _do_unlock(self, delete_file):
-            if not self.unlocker_pids:
-                QMessageBox.warning(self, "Пусто", "Сначала проведите анализ файла.")
+            tr = language_manager.translate
+            entries = list(getattr(self, "unlocker_processes", []) or [])
+            scanned_pids = list(self.unlocker_pids or [])
+            if not scanned_pids and not entries:
+                QMessageBox.warning(
+                    self, tr("Пусто"),
+                    tr("Сначала проведите анализ файла или папки."))
                 return
             
-            path = self.unlocker_path_edit.text().strip()
-            
+            path = self._normalize_unlocker_path(self.unlocker_path_edit.text())
+            if not path or not os.path.exists(path):
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    tr("Укажите правильный путь к существующему файлу или папке."))
+                return
+            if self.unlocker_scanned_path and (
+                    os.path.normcase(os.path.abspath(path)) !=
+                    os.path.normcase(os.path.abspath(self.unlocker_scanned_path))):
+                QMessageBox.warning(
+                    self, tr("Ошибка"),
+                    tr("Путь изменился. Проведите анализ заново."))
+                return
+
+            is_folder = os.path.isdir(path)
+
+            if (explorer_tab is not None and
+                    hasattr(explorer_tab, "is_protected_system_folder") and
+                    explorer_tab.is_protected_system_folder(path)):
+                QMessageBox.warning(
+                    self, tr("Защита системы"),
+                    tr("Данный объект является защищённой системной папкой или критическим файлом Windows. Удаление заблокировано во избежание краха системы."))
+                return
+
+            if not entries:
+                entries = _unlocker_entries_for_pids(
+                    path, scanned_pids,
+                    getattr(self, "unlocker_scan_details", None))
+
+            selected_rows = []
+            try:
+                selection = self.unlocker_table.selectionModel()
+                if selection is not None:
+                    selected_rows = sorted({
+                        index.row() for index in selection.selectedRows()})
+            except Exception:
+                selected_rows = []
+            if selected_rows:
+                selected = [
+                    entries[row] for row in selected_rows
+                    if 0 <= row < len(entries)]
+                if selected:
+                    entries = selected
+
+            if not entries:
+                QMessageBox.warning(
+                    self, tr("Пусто"),
+                    tr("Не выбрано ни одного процесса."))
+                return
+
             if DRY_RUN:
-                action = "Удаление файла" if delete_file else "Убийство процессов"
-                QMessageBox.information(self, "DRY RUN", f"[DRY RUN] Будут убиты PIDs: {self.unlocker_pids}\nДействие: {action}")
+                if delete_file:
+                    action = tr("Удаление папки") if is_folder else tr("Удаление файла")
+                else:
+                    action = tr("Убийство процессов")
+                QMessageBox.information(
+                    self, "DRY RUN",
+                    f"[DRY RUN] {tr('Будут убиты PIDs:')} "
+                    f"{[entry.get('pid') for entry in entries]}\n"
+                    f"{tr('Действие:')} {action}")
                 return
-                
-            killed = 0
-            for pid in self.unlocker_pids:
-                try:
-                    if 'novir_native' in globals() and hasattr(novir_native, 'kill_process_force'):
-                        novir_native.kill_process_force(pid)
-                    elif psutil:
-                        psutil.Process(pid).terminate()
-                    killed += 1
-                except Exception:
-                    try:
-                        kill_process_force(pid)
-                    except Exception as _e:
-                        pass
-                    killed += 1
-                    
-            msg = f"Убито процессов: {killed}."
+
+            if delete_file:
+                if is_folder:
+                    prompt = tr("Завершить выбранные процессы и безвозвратно удалить папку?")
+                else:
+                    prompt = tr("Завершить выбранные процессы и безвозвратно удалить файл?")
+            else:
+                prompt = tr("Завершить выбранные процессы?")
+            details_lines = [prompt, f"{tr('Путь:')} {path}", ""]
+            if _is_inside_protected_folder(path):
+                details_lines.append(
+                    tr("ВНИМАНИЕ: объект находится внутри защищённой системной области Windows!"))
+                details_lines.append("")
+            for entry in entries[:20]:
+                name = entry.get("name") or tr("Неизвестно")
+                suffix = f" [{tr('защищён')}]" if entry.get("protected") else ""
+                details_lines.append(f"PID {entry.get('pid')} — {name}{suffix}")
+            if len(entries) > 20:
+                details_lines.append(f"... +{len(entries) - 20}")
+            if delete_file:
+                details_lines.append("")
+                details_lines.append(tr("Внимание: удаление безвозвратно, файл или папка будут уничтожены."))
+            reply = QMessageBox.question(
+                self, tr("Подтверждение"), "\n".join(details_lines),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No)
+            if reply != QMessageBox.Yes:
+                logger.log(
+                    "Unlocker", "warning",
+                    f"Операция отменена пользователем: {path}")
+                return
+
+            try:
+                outcome = terminate_locking_processes(entries)
+            except Exception as exc:
+                outcome = {
+                    "killed": [],
+                    "failed": [{
+                        "pid": entry.get("pid"), "name": entry.get("name", ""),
+                        "reason": str(exc)} for entry in entries],
+                    "skipped": [],
+                }
+            killed_entries = outcome.get("killed", []) or []
+            failed_entries = outcome.get("failed", []) or []
+            skipped_entries = outcome.get("skipped", []) or []
+            killed = len(killed_entries)
+            msg = f"{tr('Завершено процессов:')} {killed}."
+            if skipped_entries:
+                skipped_desc = ", ".join(
+                    f"{item.get('pid')} ({item.get('reason') or item.get('status') or tr('пропущен')})"
+                    for item in skipped_entries[:8])
+                msg += f"\n{tr('Пропущено:')} {len(skipped_entries)}: {skipped_desc}"
+            if failed_entries:
+                failed_desc = "; ".join(
+                    f"{item.get('pid')} {item.get('name') or ''}: "
+                    f"{item.get('reason') or tr('ошибка')}".strip()
+                    for item in failed_entries[:8])
+                msg += f"\n{tr('Не удалось завершить:')} {len(failed_entries)}: {failed_desc}"
+            logger.log(
+                "Unlocker", "success" if killed and not failed_entries else (
+                    "warning" if killed or skipped_entries else "error"),
+                f"{path}: завершено {killed}, пропущено {len(skipped_entries)}, "
+                f"ошибок {len(failed_entries)}")
             
             if delete_file:
-                import time, shutil
-                time.sleep(0.3)
+                time.sleep(0.2)
                 try:
+                    ok = True
+                    delete_details = ""
                     if os.path.exists(path):
-                        if os.path.isdir(path):
-                            shutil.rmtree(path, ignore_errors=True)
+                        if explorer_tab is not None and hasattr(explorer_tab, "force_delete_file_or_dir"):
+                            ok, delete_details = explorer_tab.force_delete_file_or_dir(path)
+                        elif is_folder and not os.path.islink(path):
+                            shutil.rmtree(path)
                         else:
                             os.remove(path)
-                    msg += "\nФайл успешно удален."
+                    still_exists = os.path.exists(path)
+                    if ok and still_exists and delete_details:
+                        msg += "\n" + str(delete_details)
+                        del_status = "warning"
+                    elif ok:
+                        msg += "\n" + (
+                            tr("Папка успешно удалена.") if is_folder
+                            else tr("Файл успешно удален."))
+                        del_status = "success"
+                    else:
+                        target_name = tr("папку") if is_folder else tr("файл")
+                        msg += "\n" + f"{tr('Не удалось удалить')} {target_name}: {delete_details}"
+                        del_status = "error"
+                    logger.log(
+                        "Unlocker", del_status,
+                        f"Удаление {path}: {del_status.upper()} {delete_details}".strip())
                 except Exception as _del_e:
-                    msg += f"\nНе удалось удалить файл: {_del_e}"
-            QMessageBox.information(self, "Разблокировка", msg)
+                    target_name = tr("папку") if is_folder else tr("файл")
+                    msg += "\n" + f"{tr('Не удалось удалить')} {target_name}: {_del_e}"
+                    logger.log("Unlocker", "error", f"Удаление {path}: {_del_e}")
+            QMessageBox.information(self, tr("Разблокировка"), msg)
             self.unlocker_pids = []
-            self.unlocker_path_edit.clear()
+            self.unlocker_processes = []
+            self.unlocker_scan_details = None
+            self.unlocker_scanned_path = ""
+            self.unlocker_table.setRowCount(0)
+            if getattr(self, "unlocker_status_label", None) is not None:
+                self.unlocker_status_label.setText("")
+            if delete_file or not os.path.exists(path):
+                self.unlocker_path_edit.clear()
 
         def create_diagnostic_page(self):
             from PySide6.QtWidgets import (QFrame, QVBoxLayout, QHBoxLayout, QLabel, 
@@ -27733,7 +31693,8 @@ if GUI_MODE:
             title.setStyleSheet("font-size: 22px; font-weight: bold; color: #ffffff;")
             outer_layout.addWidget(title)
             
-            desc = QLabel(language_manager.translate("Умное сканирование узлов ОС на предмет скрытых повреждений."))
+            desc = QLabel("")
+            desc.hide()
             desc.setStyleSheet("font-size: 13px; color: #888888; margin-bottom: 5px;")
             outer_layout.addWidget(desc)
 
@@ -28931,7 +32892,12 @@ if GUI_MODE:
             )
             website_button.clicked.connect(self.open_program_website)
             website_row.addWidget(website_button)
-            layout.addLayout(website_row)
+            if self._winre_ui or _IS_WINPE:
+                website_label.hide()
+                website_link.hide()
+                website_button.hide()
+            else:
+                layout.addLayout(website_row)
 
             settings = load_app_settings()
             self.cb_always_on_top = QCheckBox(language_manager.translate("Всегда поверх окон"))
@@ -28989,8 +32955,7 @@ if GUI_MODE:
             winre_int_layout.addWidget(self._winre_title_label)
 
             self._winre_hint_label = QLabel(language_manager.translate(
-                "Один клик встраивает NoVir в штатный WinRE и добавляет пункт «NoVir Recovery» в меню загрузки. "
-                "Флешка и ADK не нужны, штатное восстановление Windows остаётся на месте."))
+                "Добавляет «NoVir Recovery» в меню загрузки."))
             self._winre_hint_label.setWordWrap(True)
             self._winre_hint_label.setStyleSheet(
                 "color: #888888; font-size: 11px; border: none; background: transparent;")
@@ -29135,24 +33100,11 @@ if GUI_MODE:
             self.cb_win.currentIndexChanged.connect(self.change_win_version)
             layout.addWidget(self.cb_win)
 
-            lbl_win_hint = QLabel(
-                "Функции будут использовать команды под выбранную версию. "
-                "«Автоопределение» — текущая Windows.")
+            lbl_win_hint = QLabel("")
+            lbl_win_hint.hide()
             lbl_win_hint.setStyleSheet("color: #888888; font-size: 11px;")
             lbl_win_hint.setWordWrap(True)
             layout.addWidget(lbl_win_hint)
-
-            lbl_mode = QLabel("Режим использования")
-            lbl_mode.setStyleSheet("color: #ffffff; font-size: 13px; font-weight: bold; margin-top: 10px;")
-            layout.addWidget(lbl_mode)
-
-            self.cb_mode = NoWheelComboBox()
-            self.cb_mode.addItems(["Обычный пользователь", "Опытный пользователь (Advanced)"])
-            is_adv = getattr(self, "advanced_mode", False)
-            self.cb_mode.setCurrentIndex(1 if is_adv else 0)
-            self.cb_mode.setStyleSheet(self.cb_theme.styleSheet())
-            self.cb_mode.currentIndexChanged.connect(self.toggle_advanced_mode)
-            layout.addWidget(self.cb_mode)
 
             layout.addStretch()
             page.setWidget(content)
@@ -29290,6 +33242,7 @@ if GUI_MODE:
                 action = getattr(self, "_quick_action_refs", {}).get(key)
                 if action is not None:
                     action.setText(language_manager.translate(source_text))
+            self._refresh_bg_music_controls()
             if hasattr(self, "page_explorer"):
                 self.page_explorer.retranslate_ui()
             settings_retrans = getattr(
@@ -29312,25 +33265,6 @@ if GUI_MODE:
                 set_win_target(WIN_VERSION_KEYS[index - 1])
             save_win_target()
             print(f"{Colors.CYAN}[i] Целевая Windows: {win_target()}{Colors.RESET}")
-
-        def toggle_advanced_mode(self, index):
-            from PySide6.QtWidgets import QFrame, QLabel
-            self.advanced_mode = (index == 1)
-            
-            if hasattr(self, "btn_report"):
-                self.btn_report.setVisible(self.advanced_mode)
-            if hasattr(self, "btn_recovery_point"):
-                self.btn_recovery_point.setVisible(self.advanced_mode)
-            if hasattr(self, "btn_restore_point"):
-                self.btn_restore_point.setVisible(self.advanced_mode)
-                
-            if hasattr(self, "page_advanced"):
-                for card in self.page_advanced.findChildren(QFrame, "ToolCard"):
-                    labels = card.findChildren(QLabel)
-                    if labels:
-                        tool_name = labels[0].text()
-                        if tool_name in ["Корреляция Malware", "Восстановление драйверов"]:
-                            card.setVisible(self.advanced_mode)
 
         def create_whats_new_page(self):
             """Устаревший метод — перенаправляет на create_program_page"""
@@ -29369,19 +33303,6 @@ if GUI_MODE:
             self.chk_backup.setStyleSheet("color: #fff;")
             layout.addWidget(self.chk_backup)
 
-            mode_label = QLabel(language_manager.translate("Режим использования:"))
-            self.mode_combo = NoWheelComboBox()
-            self.mode_combo.addItems([
-                language_manager.translate("Обычный пользователь"),
-                language_manager.translate("Опытный пользователь (Advanced)")
-            ])
-            self.mode_combo.setStyleSheet("QComboBox { background-color: #222; color: #fff; padding: 5px; }")
-            is_adv = getattr(self, "advanced_mode", False)
-            self.mode_combo.setCurrentIndex(1 if is_adv else 0)
-            self.mode_combo.currentIndexChanged.connect(self.toggle_advanced_mode)
-            layout.addWidget(mode_label)
-            layout.addWidget(self.mode_combo)
-
             layout.addStretch()
             
             apply_btn = QPushButton(language_manager.translate("Применить и сохранить"))
@@ -29398,9 +33319,6 @@ if GUI_MODE:
                 self.theme_combo.setItemText(1, language_manager.translate("Матовая")),
                 self.theme_combo.setItemText(2, language_manager.translate("Прозрачная")),
                 self.chk_backup.setText(language_manager.translate("Создавать бэкап перед опасными операциями")),
-                mode_label.setText(language_manager.translate("Режим использования:")),
-                self.mode_combo.setItemText(0, language_manager.translate("Обычный пользователь")),
-                self.mode_combo.setItemText(1, language_manager.translate("Опытный пользователь (Advanced)")),
                 apply_btn.setText(language_manager.translate("Применить и сохранить"))
             )
             return page
@@ -29415,24 +33333,47 @@ if GUI_MODE:
                     language_manager.translate("Не удалось открыть сайт программы"),
                 )
 
-        def toggle_advanced_mode(self, index):
-            from PySide6.QtWidgets import QFrame, QLabel
-            self.advanced_mode = (index == 1)
-            
-            if hasattr(self, "btn_report"):
-                self.btn_report.setVisible(self.advanced_mode)
-            if hasattr(self, "btn_recovery_point"):
-                self.btn_recovery_point.setVisible(self.advanced_mode)
-            if hasattr(self, "btn_restore_point"):
-                self.btn_restore_point.setVisible(self.advanced_mode)
-                
-            if hasattr(self, "page_advanced"):
-                for card in self.page_advanced.findChildren(QFrame, "ToolCard"):
-                    labels = card.findChildren(QLabel)
-                    if labels:
-                        tool_name = labels[0].text()
-                        if tool_name in ["Корреляция Malware", "Восстановление драйверов"]:
-                            card.setVisible(self.advanced_mode)
+        def _refresh_bg_music_controls(self):
+            music = getattr(self, "_bg_music", None)
+            enabled = bool(music is not None and music.enabled and music.available)
+            label_text = language_manager.translate(
+                "Фоновая музыка: ВКЛ" if enabled else "Фоновая музыка: ВЫКЛ")
+            action = getattr(self, "_quick_action_refs", {}).get("music")
+            if action is not None:
+                action.setText(label_text)
+            btn_toggle = getattr(self, "btn_music_toggle", None)
+            if btn_toggle is not None:
+                btn_toggle.setText("♪" if enabled else "✕")
+                track = music.current_track_name() if music is not None else ""
+                btn_toggle.setToolTip(f"{label_text}\n{track}" if track else label_text)
+            if getattr(self, "slider_bg_music_vol", None) is not None:
+                self.slider_bg_music_vol.setToolTip(language_manager.translate("Громкость:"))
+            if getattr(self, "btn_music_prev", None) is not None:
+                self.btn_music_prev.setToolTip(language_manager.translate("Предыдущий трек"))
+            if getattr(self, "btn_music_next", None) is not None:
+                self.btn_music_next.setToolTip(language_manager.translate("Следующий трек"))
+
+        def _set_bg_music_enabled(self, enabled):
+            music = getattr(self, "_bg_music", None)
+            if music is not None:
+                music.set_enabled(bool(enabled))
+            save_app_setting("bg_music_enabled", bool(enabled))
+            self._refresh_bg_music_controls()
+
+        def _toggle_bg_music_from_menu(self):
+            music = getattr(self, "_bg_music", None)
+            if music is None or not music.available:
+                return
+            self._set_bg_music_enabled(not music.enabled)
+
+        def _set_bg_music_volume(self, value):
+            value = max(0, min(100, int(value)))
+            music = getattr(self, "_bg_music", None)
+            if music is not None:
+                music.set_volume(value)
+            if getattr(self, "_music_vol_value", None) is not None:
+                self._music_vol_value.setText(f"{value}%")
+            save_app_setting("bg_music_volume", value)
 
         def _legacy_whats_new_page(self):
             page = QFrame()
@@ -30106,10 +34047,12 @@ if GUI_MODE:
                     tag = str(r.get("tag_name", "") or r.get("name", ""))
                 else:
                     tag = str(r)
-                nums = re.findall(r"\d+", tag)
-                return tuple(int(x) for x in nums) if nums else (0,)
+                nums = [int(x) for x in re.findall(r"\d+", tag)]
+                while len(nums) > 1 and nums[-1] == 0:
+                    nums.pop()
+                return tuple(nums) if nums else (0,)
 
-            cur_v = _parse_ver(globals().get("CURRENT_VERSION", "2.5.8"))
+            cur_v = _parse_ver(globals().get("CURRENT_VERSION", "2.6"))
             stable_v = _parse_ver(stable)
             pre_v = _parse_ver(prerelease)
 
@@ -30125,7 +34068,7 @@ if GUI_MODE:
                 QMessageBox.information(
                     self,
                     "Обновление",
-                    f"У вас установлена последняя версия NoVir ({globals().get('CURRENT_VERSION', '2.5.8')})."
+                    f"У вас установлена последняя версия NoVir ({globals().get('CURRENT_VERSION', '2.6')})."
                 )
 
         def _show_update_dialog(self, stable, prerelease):
@@ -30283,13 +34226,17 @@ if GUI_MODE:
             btn_close.clicked.connect(dlg.accept)
             lay.addWidget(btn_close, alignment=Qt.AlignRight)
 
+            def _fix_associations_step():
+                ok_lnk = bool(LNK_File_Fix())
+                ok_exe = bool(EXE_Assoc())
+                return ok_lnk and ok_exe
+
             STEPS = [
-                ("Снятие блокировки реестра",    lambda: __import__('__main__').Disable_Regedit_Fix() if hasattr(__import__('__main__'), 'Disable_Regedit_Fix') else None),
-                ("Снятие блокировки диспетчера", lambda: __import__('__main__').Disable_TaskManager_Fix() if hasattr(__import__('__main__'), 'Disable_TaskManager_Fix') else None),
-                ("Восстановление ярлыков",       lambda: __import__('__main__').Desktop_Icons_Fix() if hasattr(__import__('__main__'), 'Desktop_Icons_Fix') else None),
-                ("Сброс ассоциаций файлов",      lambda: __import__('__main__').File_Associations_Fix() if hasattr(__import__('__main__'), 'File_Associations_Fix') else None),
-                ("Очистка автозапуска",          None),
-                ("Готово!",                      None),
+                ("Снятие блокировки реестра",    Regedit_CMD_Unlock),
+                ("Снятие блокировки диспетчера", TaskMgr_Hard_Unlock),
+                ("Восстановление ярлыков",       Desktop_Icons_Revive),
+                ("Сброс ассоциаций файлов",      _fix_associations_step),
+                ("Очистка автозапуска",          Startup_Clean),
             ]
 
             step_idx = [0]
@@ -30298,8 +34245,16 @@ if GUI_MODE:
             def next_step():
                 if step_idx[0] >= len(STEPS):
                     bar.setValue(100)
-                    lbl_step.setText(tr("Готово! Все безопасные исправления применены."))
-                    lbl_log.setText(tr("Лучше перезагрузить комп."))
+                    summary = (
+                        f"{tr('Исправлено шагов:')} {stats['fixed']}, "
+                        f"{tr('не требовалось / пропущено:')} {stats['skipped']}, "
+                        f"{tr('ошибок:')} {stats['errors']}")
+                    lbl_step.setText(tr("Восстановление завершено.") + " " + summary)
+                    lbl_log.setText(tr("При необходимости перезагрузите компьютер."))
+                    logger.log(
+                        "FixAll",
+                        "error" if stats["errors"] else ("warning" if stats["skipped"] and not stats["fixed"] else "success"),
+                        f"Итог: {summary}")
                     btn_close.setEnabled(True)
                     completed["done"] = True
                     return
@@ -30311,14 +34266,26 @@ if GUI_MODE:
                 localized_name = tr(name)
                 lbl_step.setText(f"{tr('Шаг')} {i+1}/{len(STEPS)}: {localized_name}")
                 bar.setValue(pct)
-                logger.log("FixAll", "info", name)
                 
-                if func:
+                if func is None:
+                    stats["skipped"] += 1
+                    lbl_log.setText(f"{tr('ПРОПУСК:')} {localized_name}")
+                    logger.log("FixAll", "warning", f"{name}: шаг пропущен (функция не задана)")
+                else:
                     try:
-                        func()
-                        lbl_log.setText(f"OK: {localized_name} — {tr('выполнено')}")
+                        res = func()
+                        if res is False:
+                            stats["skipped"] += 1
+                            lbl_log.setText(f"{tr('ПРОПУСК:')} {localized_name} — {tr('не требовалось или не выполнено')}")
+                            logger.log("FixAll", "warning", f"{name}: не требовалось или вернуло False")
+                        else:
+                            stats["fixed"] += 1
+                            lbl_log.setText(f"OK: {localized_name} — {tr('выполнено')}")
+                            logger.log("FixAll", "success", f"{name}: выполнено")
                     except Exception as _e:
-                        lbl_log.setText(f"{tr('ПРОПУСК:')} {localized_name} — {_e}")
+                        stats["errors"] += 1
+                        lbl_log.setText(f"{tr('ОШИБКА:')} {localized_name} — {_e}")
+                        logger.log("FixAll", "error", f"{name}: {_e}")
                 
                 step_idx[0] += 1
                 QTimer.singleShot(400, next_step)
@@ -30370,6 +34337,16 @@ if GUI_MODE:
             btn_clear = QPushButton(language_manager.translate("Очистить журнал"))
             btn_clear.setStyleSheet("QPushButton { background-color: #422; color: #f55; border: 1px solid #f00; padding: 5px; }")
             def clear_log(checked=False):
+                tr = language_manager.translate
+                reply = QMessageBox.question(
+                    dlg,
+                    tr("Подтверждение"),
+                    tr("Безвозвратно очистить журнал операций?"),
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if reply != QMessageBox.Yes:
+                    return
                 try:
                     if log_path:
                         with open(log_path, 'w', encoding='utf-8') as log_file:
@@ -30379,7 +34356,7 @@ if GUI_MODE:
                 except OSError as error:
                     QMessageBox.warning(
                         dlg,
-                        language_manager.translate("Ошибка"),
+                        tr("Ошибка"),
                         f"Не удалось очистить журнал: {error}",
                     )
             btn_clear.clicked.connect(clear_log)
@@ -30435,67 +34412,149 @@ if GUI_MODE:
                     QMessageBox.warning(self, language_manager.translate("Ошибка"), f"{language_manager.translate('Не удалось выполнить откат:')}\n{e}")
 
 
-        def _run_async_backup(self, bkp_dir, on_complete):
-            from PySide6.QtWidgets import QProgressDialog
+        def _run_async_backup(self, bkp_dir, on_complete, include_restore_point=True, silent=False):
+            from PySide6.QtWidgets import QProgressDialog, QMessageBox
             from PySide6.QtCore import Qt, QCoreApplication
+            from datetime import datetime
+            import json
             import subprocess
             import time
 
+            def _run_polled(cmd):
+                process = subprocess.Popen(
+                    cmd,
+                    shell=False,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                while process.poll() is None:
+                    QCoreApplication.processEvents()
+                    time.sleep(0.02)
+                stdout, stderr = process.communicate()
+                return process.returncode, stdout, stderr
 
-
-            
-            progress = QProgressDialog(language_manager.translate("Создание бэкапа реестра..."), "", 0, 100, self)
+            progress = QProgressDialog(language_manager.translate("Создание бэкапа системы..."), "", 0, 100, self)
             progress.setWindowModality(Qt.WindowModal)
             progress.setWindowTitle(language_manager.translate("Безопасность"))
             progress.setCancelButton(None)
             progress.setStyleSheet("QProgressDialog { background-color: #111; color: #fff; } QLabel { color: #fff; } QProgressBar { border: 1px solid #333; text-align: center; color: #fff; } QProgressBar::chunk { background-color: #0055ff; }")
             progress.show()
-            
-            progress.setValue(10)
+            progress.setValue(5)
             QCoreApplication.processEvents()
-            
+
+            saved = []
+            warnings = []
+            restore_point_created = False
             try:
-                for percent, registry_key, filename in (
-                    (50, r"HKLM\SYSTEM", "SYSTEM.reg"),
-                    (90, r"HKLM\SOFTWARE", "SOFTWARE.reg"),
-                ):
+                os.makedirs(bkp_dir, exist_ok=True)
+                reg_exports = (
+                    (20, r"HKLM\SYSTEM", "SYSTEM.reg", True),
+                    (40, r"HKLM\SOFTWARE", "SOFTWARE.reg", True),
+                    (58, r"HKCU", "HKCU.reg", False),
+                    (74, r"HKCR", "HKCR.reg", False),
+                )
+                for percent, registry_key, filename, required in reg_exports:
+                    progress.setLabelText(f"{language_manager.translate('Экспорт')} {registry_key}...")
                     destination = os.path.join(bkp_dir, filename)
-                    process = subprocess.Popen(
-                        ["reg", "export", registry_key, destination, "/y"],
-                        shell=False,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                    while process.poll() is None:
-                        QCoreApplication.processEvents()
-                        time.sleep(0.02)
-                    stdout, stderr = process.communicate()
-                    if process.returncode != 0 or not os.path.isfile(destination) or os.path.getsize(destination) == 0:
+                    rc, stdout, stderr = _run_polled(["reg", "export", registry_key, destination, "/y"])
+                    if rc != 0 or not os.path.isfile(destination) or os.path.getsize(destination) == 0:
                         error = (stderr or stdout).decode(errors="replace").strip()
-                        raise OSError(error or f"reg export {registry_key} завершился с кодом {process.returncode}")
+                        detail = error or f"reg export {registry_key} завершился с кодом {rc}"
+                        if required:
+                            raise OSError(detail)
+                        warnings.append(f"{registry_key}: {detail}")
+                        try:
+                            if os.path.exists(destination):
+                                os.remove(destination)
+                        except OSError:
+                            pass
+                    else:
+                        saved.append(filename)
                     progress.setValue(percent)
                     QCoreApplication.processEvents()
 
+                # Экспорт BCD (если доступно)
+                progress.setLabelText(language_manager.translate("Экспорт BCD..."))
+                bcd_file = os.path.join(bkp_dir, "BCD.bak")
+                rc_bcd, out_bcd, err_bcd = _run_polled(["bcdedit", "/export", bcd_file])
+                if rc_bcd == 0 and os.path.isfile(bcd_file) and os.path.getsize(bcd_file) > 0:
+                    saved.append("BCD.bak")
+                else:
+                    bcd_err = (err_bcd or out_bcd).decode(errors="replace").strip()
+                    warnings.append(f"BCD: {bcd_err or f'код {rc_bcd}'}")
+                    try:
+                        if os.path.exists(bcd_file):
+                            os.remove(bcd_file)
+                    except OSError:
+                        pass
+                progress.setValue(86)
+                QCoreApplication.processEvents()
+
+                # Попытка создать точку восстановления Windows
+                if include_restore_point and not DRY_RUN:
+                    progress.setLabelText(language_manager.translate("Создание точки восстановления Windows..."))
+                    ps_cmd = "Checkpoint-Computer -Description 'NoVir Backup' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop"
+                    rc_rp, out_rp, err_rp = _run_polled(
+                        ["powershell", "-NoProfile", "-Command", ps_cmd])
+                    if rc_rp == 0:
+                        restore_point_created = True
+                    else:
+                        rp_err = (err_rp or out_rp).decode(errors="replace").strip()
+                        warnings.append(f"RestorePoint: {rp_err[:240] if rp_err else f'код {rc_rp}'}")
+                progress.setValue(96)
+                QCoreApplication.processEvents()
+
+                manifest = {
+                    "created_at": datetime.now().isoformat(),
+                    "components": saved,
+                    "restore_point": restore_point_created,
+                    "warnings": warnings,
+                }
+                with open(os.path.join(bkp_dir, "manifest.json"), "w", encoding="utf-8") as mf:
+                    json.dump(manifest, mf, ensure_ascii=False, indent=2)
+
                 progress.setValue(100)
                 progress.close()
-                on_complete()
+                logger.log(
+                    "BackupManager",
+                    "warning" if warnings else "success",
+                    f"Создан бэкап {bkp_dir}: {', '.join(saved)}"
+                    + ("; точка восстановления создана" if restore_point_created else "")
+                    + (f"; предупреждения: {'; '.join(warnings[:4])}" if warnings else ""))
+                if not silent and warnings:
+                    QMessageBox.warning(
+                        self,
+                        language_manager.translate("Бэкап создан частично"),
+                        language_manager.translate("Сохранены основные компоненты, но были предупреждения:\n")
+                        + "\n".join(warnings[:8]))
+                if on_complete:
+                    on_complete()
                 return True
             except Exception as error:
                 progress.close()
-                from PySide6.QtWidgets import QMessageBox
-                QMessageBox.critical(
-                    self,
-                    language_manager.translate("Ошибка резервного копирования"),
-                    f"Не удалось создать полный бэкап.\n{error}",
-                )
+                logger.log("BackupManager", "error", f"Ошибка создания бэкапа {bkp_dir}: {error}")
+                try:
+                    if os.path.isdir(bkp_dir):
+                        shutil.rmtree(bkp_dir, ignore_errors=True)
+                except Exception:
+                    pass
+                if not silent:
+                    QMessageBox.critical(
+                        self,
+                        language_manager.translate("Ошибка резервного копирования"),
+                        f"Не удалось создать полный бэкап.\n{error}",
+                    )
                 return False
+
         def show_backup_manager(self):
             import os
             import json
+            import shutil
             import subprocess
             from datetime import datetime
-            from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QLabel, QMessageBox
+            from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QLabel, QMessageBox
+            from PySide6.QtCore import Qt
 
             app_data = os.path.join(os.environ.get('APPDATA', ''), 'NoVir', 'Backups')
             if not os.path.exists(app_data):
@@ -30503,7 +34562,7 @@ if GUI_MODE:
 
             dlg = QDialog(self)
             dlg.setWindowTitle(language_manager.translate("Менеджер Резервных Копий (Backup)"))
-            dlg.setMinimumSize(500, 350)
+            dlg.setMinimumSize(540, 380)
             dlg.setStyleSheet("QDialog { background-color: #111; color: #fff; }")
 
             lay = QVBoxLayout(dlg)
@@ -30518,13 +34577,44 @@ if GUI_MODE:
             
             def refresh_list():
                 list_widget.clear()
-                if not os.path.exists(app_data): return
+                if not os.path.exists(app_data):
+                    return
                 for d in reversed(sorted(os.listdir(app_data))):
                     path = os.path.join(app_data, d)
-                    if os.path.isdir(path):
-                        regs = [f for f in os.listdir(path) if f.endswith('.reg')]
-                        size = sum(os.path.getsize(os.path.join(path, f)) for f in regs) / (1024*1024)
-                        list_widget.addItem(f"● {d.replace('_', ' ')} | Компонентов: {len(regs)} ({size:.1f} MB)")
+                    if not os.path.isdir(path):
+                        continue
+                    try:
+                        entries = os.listdir(path)
+                    except OSError:
+                        continue
+                    regs = [f for f in entries if f.endswith('.reg')]
+                    has_bcd = "BCD.bak" in entries
+                    has_rp = False
+                    manifest_path = os.path.join(path, "manifest.json")
+                    if os.path.isfile(manifest_path):
+                        try:
+                            with open(manifest_path, "r", encoding="utf-8") as mf:
+                                has_rp = bool(json.load(mf).get("restore_point"))
+                        except Exception:
+                            has_rp = False
+                    files_for_size = regs + (["BCD.bak"] if has_bcd else [])
+                    size = 0.0
+                    for f in files_for_size:
+                        try:
+                            size += os.path.getsize(os.path.join(path, f))
+                        except OSError:
+                            pass
+                    size_mb = size / (1024 * 1024)
+                    extras = []
+                    if has_bcd:
+                        extras.append("BCD")
+                    if has_rp:
+                        extras.append("RP")
+                    extra_str = f" [{', '.join(extras)}]" if extras else ""
+                    item = QListWidgetItem(
+                        f"● {d.replace('_', ' ')} | Компонентов: {len(files_for_size)}{extra_str} ({size_mb:.1f} MB)")
+                    item.setData(Qt.UserRole, d)
+                    list_widget.addItem(item)
 
             refresh_list()
 
@@ -30535,7 +34625,6 @@ if GUI_MODE:
             def create_bkp():
                 now = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
                 bkp_dir = os.path.join(app_data, now)
-                os.makedirs(bkp_dir, exist_ok=True)
                 
                 def on_done():
                     self.show_toast("ГОТОВО", language_manager.translate("Бэкап успешно создан!"))
@@ -30548,45 +34637,109 @@ if GUI_MODE:
             btn_restore.setStyleSheet("QPushButton { background-color: #222; color: #fff; border: 1px solid #555; padding: 5px; }")
             def restore_bkp():
                 sel = list_widget.currentItem()
-                if not sel: return
-                folder_name = sel.text().split(" |")[0].replace("● ", "").replace(" ", "_")
+                if not sel:
+                    return
+                folder_name = sel.data(Qt.UserRole) or sel.text().split(" |")[0].replace("● ", "").replace(" ", "_")
                 bkp_dir = os.path.join(app_data, folder_name)
-                reply = QMessageBox.warning(dlg, language_manager.translate("Внимание"), 
-                    language_manager.translate("Вы уверены, что хотите применить этот бэкап?\nЭто перезапишет весь системный реестр!"), 
-                    QMessageBox.Yes | QMessageBox.No)
-                if reply == QMessageBox.Yes:
-                    sys_reg = os.path.join(bkp_dir, "SYSTEM.reg")
-                    sw_reg = os.path.join(bkp_dir, "SOFTWARE.reg")
-                    try:
-                        for registry_file in (sys_reg, sw_reg):
-                            if not os.path.isfile(registry_file) or os.path.getsize(registry_file) == 0:
-                                raise OSError(f"Файл резервной копии отсутствует или пуст: {registry_file}")
-                            result = subprocess.run(
-                                ["reg", "import", registry_file],
-                                capture_output=True,
-                                text=True,
-                                shell=False,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                            )
-                            if result.returncode != 0:
-                                raise OSError(result.stderr.strip() or result.stdout.strip() or f"Код {result.returncode}")
-                        self.show_toast("ГОТОВО", language_manager.translate("Бэкап применён. Необходима перезагрузка."))
-                    except OSError as error:
-                        QMessageBox.critical(dlg, language_manager.translate("Ошибка восстановления"), str(error))
+                if not os.path.isdir(bkp_dir):
+                    QMessageBox.warning(dlg, language_manager.translate("Ошибка"), language_manager.translate("Папка резервной копии не найдена."))
+                    return
+                reply = QMessageBox.warning(
+                    dlg, language_manager.translate("Внимание"),
+                    language_manager.translate(
+                        "Вы уверены, что хотите применить этот бэкап?\n"
+                        "Перед восстановлением будет создана точка отката (резервная копия текущего состояния).\n"
+                        "Это перезапишет сохранённые разделы реестра!"),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    logger.log("BackupManager", "warning", f"Восстановление отменено пользователем: {folder_name}")
+                    return
+
+                rollback_dir = os.path.join(
+                    app_data, f"_rollback_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}")
+                rollback_ok = self._run_async_backup(
+                    rollback_dir, lambda: None, include_restore_point=True, silent=True)
+                if not rollback_ok:
+                    cont = QMessageBox.warning(
+                        dlg, language_manager.translate("Точка отката не создана"),
+                        language_manager.translate("Не удалось создать точку отката перед восстановлением. Продолжить на свой риск?"),
+                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                    if cont != QMessageBox.Yes:
+                        logger.log("BackupManager", "warning", f"Восстановление остановлено (нет точки отката): {folder_name}")
+                        return
+
+                try:
+                    restored_parts = []
+                    for reg_name in ("SYSTEM.reg", "SOFTWARE.reg", "HKCU.reg", "HKCR.reg"):
+                        registry_file = os.path.join(bkp_dir, reg_name)
+                        if not os.path.isfile(registry_file):
+                            if reg_name in ("SYSTEM.reg", "SOFTWARE.reg"):
+                                raise OSError(f"Файл резервной копии отсутствует: {registry_file}")
+                            continue
+                        if os.path.getsize(registry_file) == 0:
+                            raise OSError(f"Файл резервной копии пуст: {registry_file}")
+                        result = subprocess.run(
+                            ["reg", "import", registry_file],
+                            capture_output=True,
+                            text=True,
+                            shell=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        if result.returncode != 0:
+                            raise OSError(result.stderr.strip() or result.stdout.strip() or f"Код {result.returncode}")
+                        restored_parts.append(reg_name)
+
+                    bcd_file = os.path.join(bkp_dir, "BCD.bak")
+                    if os.path.isfile(bcd_file) and os.path.getsize(bcd_file) > 0:
+                        bcd_res = subprocess.run(
+                            ["bcdedit", "/import", bcd_file],
+                            capture_output=True,
+                            text=True,
+                            shell=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        if bcd_res.returncode != 0:
+                            raise OSError(
+                                f"BCD: {bcd_res.stderr.strip() or bcd_res.stdout.strip() or f'Код {bcd_res.returncode}'}")
+                        restored_parts.append("BCD.bak")
+
+                    logger.log(
+                        "BackupManager", "success",
+                        f"Восстановлен бэкап {folder_name}: {', '.join(restored_parts)}"
+                        + (f" (откат сохранён в {os.path.basename(rollback_dir)})" if rollback_ok else " (без точки отката)"))
+                    refresh_list()
+                    self.show_toast("ГОТОВО", language_manager.translate("Бэкап применён. Необходима перезагрузка."))
+                except OSError as error:
+                    logger.log("BackupManager", "error", f"Ошибка восстановления {folder_name}: {error}")
+                    QMessageBox.critical(dlg, language_manager.translate("Ошибка восстановления"), str(error))
             btn_restore.clicked.connect(lambda checked=False: restore_bkp())
             
             btn_del = QPushButton(language_manager.translate("Удалить"))
             btn_del.setStyleSheet("QPushButton { background-color: #422; color: #f55; border: 1px solid #f00; padding: 5px; }")
             def delete_bkp():
                 sel = list_widget.currentItem()
-                if not sel: return
-                folder_name = sel.text().split(" |")[0].replace("● ", "").replace(" ", "_")
-                import shutil
+                if not sel:
+                    return
+                folder_name = sel.data(Qt.UserRole) or sel.text().split(" |")[0].replace("● ", "").replace(" ", "_")
+                target_dir = os.path.join(app_data, folder_name)
+                reply = QMessageBox.question(
+                    dlg,
+                    language_manager.translate("Подтверждение"),
+                    f"{language_manager.translate('Безвозвратно удалить резервную копию?')}\n\n{folder_name}",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No)
+                if reply != QMessageBox.Yes:
+                    return
                 try:
-                    shutil.rmtree(os.path.join(app_data, folder_name))
+                    shutil.rmtree(target_dir)
+                    logger.log("BackupManager", "success", f"Удалена резервная копия: {folder_name}")
                     refresh_list()
-                except:
-                    pass
+                except Exception as error:
+                    logger.log("BackupManager", "error", f"Ошибка удаления бэкапа {folder_name}: {error}")
+                    QMessageBox.critical(
+                        dlg,
+                        language_manager.translate("Ошибка"),
+                        f"{language_manager.translate('Не удалось удалить резервную копию:')}\n{error}")
             btn_del.clicked.connect(lambda checked=False: delete_bkp())
 
             btn_lay.addWidget(btn_create)
@@ -30599,6 +34752,11 @@ if GUI_MODE:
         def closeEvent(self, event):
             """Корректно останавливаем все фоновые потоки перед закрытием"""
             self._closing = True
+            try:
+                if getattr(self, "_bg_music", None) is not None:
+                    self._bg_music.shutdown()
+            except Exception:
+                pass
             try:
                 if getattr(self, "_snow_overlay", None) is not None:
                     self._snow_overlay.shutdown()
@@ -30628,8 +34786,15 @@ if GUI_MODE:
                 threads_to_stop.append(self._autostart_diff_worker)
             if hasattr(self, '_pin_worker') and self._pin_worker is not None:
                 threads_to_stop.append(self._pin_worker)
+            if (hasattr(self, '_autostart_recurrence_worker')
+                    and self._autostart_recurrence_worker is not None):
+                threads_to_stop.append(self._autostart_recurrence_worker)
             try:
                 self._pin_timer.stop()
+            except Exception:
+                pass
+            try:
+                self._recurrence_timer.stop()
             except Exception:
                 pass
             for _t in list(_LIVE_QTHREADS):
